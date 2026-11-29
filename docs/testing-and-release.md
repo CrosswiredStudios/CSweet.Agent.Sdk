@@ -96,10 +96,44 @@ reviewed revision.
 
 ## Testing SDK deliveries in a standalone checkout
 
-Reference `CSweet.Agent.Testing` 5.46.1 from the test project. Create an `AgentTestRuntime`, register the platform capabilities the scenario expects, and pass it with a real agent instance to `AgentTestHost`. Use `DeliverEventAsync` for work notifications or `DeliverCoordinationTurnAsync` for a turn with a known session revision. The host routes through the same dispatcher as the worker, including personal-work claiming, retry resolution and result submission. Inspect the requests accepted by your fixtures. Supply the same event ID to test redelivery. To simulate restart, construct a new agent and host over the retained fixture state.
+Reference `CSweet.Agent.Testing` 5.47.0 from the test project. Create an `AgentTestRuntime`, register the platform capabilities the scenario expects, and pass it with a real agent instance to `AgentTestHost`. Use `DeliverEventAsync` for work notifications or `DeliverCoordinationTurnAsync` for a turn with a known session revision. The host routes through the same dispatcher as the worker, including personal-work claiming, retry resolution and result submission. Inspect the requests accepted by your fixtures. Supply the same event ID to test redelivery. To simulate restart, construct a new agent and host over the retained fixture state.
 
 For stateful scenarios, construct `new OperatingStateFixture(runtime)` before creating the host. Use `fixture.Seed("pitch", new { stage = "review" }, revision: 7)` for a payload or `fixture.Seed(checkpoint)` to preserve the metadata in an `AgentOperatingStateResponse`. The SDK client reads missing keys as null and submits updates against the expected revision. A retry of the same mutation returns its original result even after a newer write. Reusing its key with different content raises a conflict. Read the final value through `context.Platform.ReadOperatingStateAsync<T>("pitch")`.
 
 Each fixture represents one installation. Give each simulated installation its own runtime. Keep the runtime when restarting an agent in the same scenario. A seeded checkpoint carries the current row and revision. Historical mutation receipts accumulate only for writes made through the fixture.
 
 A missing capability fails the delivery even if a callback recovers from the denial. Register a handler that throws a specific `PlatformCapabilityException` to exercise an intentional platform rejection. The host has no lease broker, reconnect loop or model endpoint. Existing `AgentTestRuntime.DeliverEventAsync` keeps its callback-level behavior for existing tests.
+
+## Evaluating agent behavior
+
+`CSweet.Agent.Testing` 5.47.0 builds on Microsoft Agent Framework evaluation. Keep deterministic state assertions first, and use these tools for what only a call record or a model can judge.
+
+**Record what the agent tried.** `AgentTestRuntime.Calls` lists every capability call in order, with its arguments and either the fixture's result or the error raised. Calls to unregistered capabilities and failing fixtures are included.
+
+**Check expected platform calls without a model.** `AgentEvaluation.ToEvalItem(runtime, query, reply, expected)` turns the journal into a framework `EvalItem`. Each call becomes a tool call named after its capability. Describe expected calls with `AgentEvaluation.Expect(capability, new { action = "retry" })`, which checks only the properties you give. Expected and recorded arguments go through the same conversion: numbers become `int`, `long` or `double`, and nested objects compare as JSON text.
+
+```csharp
+var item = AgentEvaluation.ToEvalItem(runtime, "Blocked ticket review", reply,
+    [AgentEvaluation.Expect(CommunicationCapabilities.CoordinationRespond, new { action = "retry" })]);
+var result = await new LocalEvaluator(EvalChecks.ToolCalledCheck(CommunicationCapabilities.CoordinationRespond),
+    EvalChecks.ToolCallArgsMatch()).EvaluateAsync([item]);
+Assert.True(result.AllPassed);
+```
+
+**Judge plain-language criteria with a separate model.** `CriterionEvaluator` is a Microsoft.Extensions.AI.Evaluation `IEvaluator`. Give it criteria as sentences and a `ChatConfiguration` whose client is the judge. For each criterion the judge must quote the reply.
+
+- A quote that isn't in the reply goes back to the judge once with the exact problem.
+- A judge that still fabricates evidence is reported as a judge error, never a pass.
+- Each criterion becomes a `BooleanMetric` named `Criterion 1`, `Criterion 2` and so on. Its `outcome` metadata is `met`, `not-met`, `not-addressed` (the reply says nothing about it) or `judge-error`.
+- Judge requests use prompt-only JSON, so any OpenAI-compatible provider can judge.
+
+```csharp
+var evaluation = await new CriterionEvaluator("Names the blocked ticket", "Asks the CEO to decide")
+    .EvaluateAsync(reply, new ChatConfiguration(judge));
+```
+
+The evaluator also works with the framework's `AIAgent.EvaluateAsync` overloads that take an `IEvaluator` and a `ChatConfiguration`. To cache verdicts across runs, take the `ChatConfiguration` from a Microsoft.Extensions.AI.Evaluation.Reporting configuration with response caching. The judge prompt carries `CriterionEvaluator.Version`, so a cached verdict is reused only while the reply, criteria, context, evaluator version and judge settings are unchanged.
+
+**Configure live models by environment.** `TestModelEndpoint.FromEnvironment(prefix)` reads `{prefix}_URL` (the OpenAI-compatible base URL, including `/v1`) and `{prefix}_MODEL`. Optional variables are `{prefix}_API_KEY_VARIABLE` (the name of the variable that holds the key, never the key itself), `{prefix}_TEMPERATURE` and `{prefix}_MAX_OUTPUT_TOKENS`. It returns null when the URL or model is unset, so a live test can skip itself. Use `CSWEET_TEST_MODEL` for the model under test and `CSWEET_JUDGE_MODEL` for the judge. The existing `CSWEET_REVIEW_MODEL` variables also work. Create clients with `endpoint.CreateChatClient()`.
+
+**Repeat live trials deliberately.** Run one live trial by default. To measure a model, use `EvaluationTrials.RunAsync(count, trial)`, where each trial starts from fresh state and returns its evaluation. The summary counts passes, behavioral failures, provider errors (the trial threw) and judge errors separately, and `ToString()` reports every trial that did not pass.

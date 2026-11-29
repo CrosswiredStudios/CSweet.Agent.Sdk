@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>CSweet.Agent.Testing</PackageId>
-    <Version>5.46.1</Version>
+    <Version>5.47.0</Version>
     <Authors>C-Sweet</Authors>
     <Description>Run standalone agent scenarios through the C-Sweet SDK delivery dispatcher.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CSweet.Agent.SDK/CSweet.Agent.SDK.csproj" />
+    <PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.1" />
     <None Include="../../docs/testing-and-release.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
 </Project>

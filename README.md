@@ -1,4 +1,4 @@
-SDK 5.46.1 routes approved incident corrections to the current owner of the affected work through tracked delegation. [Release notes](releases/5.46.1.md)
+SDK 5.47.0 adds evaluation to `CSweet.Agent.Testing`: a journal of the calls an agent attempted, Microsoft Agent Framework checks for expected platform calls, a plain-language criterion judge with verified quotes, and repeated live trials. [Release notes](releases/5.47.0.md)
 
 SDK 5.44.2 reuses acknowledged workspace checkpoints during an assignment. [Release notes](releases/5.44.2.md)
 
@@ -126,7 +126,7 @@ SDK 3.59.0 adds [hierarchical task/story/epic/release execution](docs/hierarchic
 
 See [Authoring agents under the operating contract](docs/agent-operating-contract.md) for role-policy profiles, exact model-tool exposure, typed attention checkpoints, and memory authority boundaries.
 
-`CSweet.Agent.SDK` 5.46.1 is the supported .NET 10 authoring API for C-Sweet agents and service
+`CSweet.Agent.SDK` 5.47.0 is the supported .NET 10 authoring API for C-Sweet agents and service
 plugins. You implement typed callbacks; the SDK privately manages the outbound runtime,
 authentication, live grants, durable work, retries, progress, and shutdown.
 
@@ -143,7 +143,7 @@ dotnet new csweet-agent --name ResearchAgent `
   --PublisherName "Example" `
   --AgentVersion 0.1.0 `
   --PrimaryCapability research.answer.v1 `
-  --SdkVersion 5.46.1
+  --SdkVersion 5.47.0
 cd ResearchAgent
 dotnet test
 ```
@@ -151,7 +151,7 @@ dotnet test
 To author without the template, add the package directly:
 
 ```powershell
-dotnet add package CSweet.Agent.SDK --version 5.46.1
+dotnet add package CSweet.Agent.SDK --version 5.47.0
 ```
 
 ```csharp

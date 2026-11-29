@@ -33,7 +33,7 @@ public sealed class AgentModelJsonException : InvalidOperationException
 /// <param name="Operation">Short name used in correction messages and failures, for example "creative review".</param>
 public sealed record AgentModelJsonRequest<T>(string Operation) where T : class
 {
-    /// <summary>Structured-output schema. When set, the reply is requested with <see cref="ChatResponseFormat.ForJsonSchema"/>.</summary>
+    /// <summary>Structured-output schema. When set, the reply is requested with <see cref="ChatResponseFormat.ForJsonSchema(JsonElement, string?, string?)"/>.</summary>
     public JsonElement? Schema { get; init; }
 
     /// <summary>Schema name sent to the provider. Defaults to the operation with unsupported characters replaced.</summary>

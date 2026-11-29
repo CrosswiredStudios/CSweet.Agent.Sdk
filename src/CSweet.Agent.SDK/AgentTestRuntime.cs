@@ -15,9 +15,25 @@ public sealed class AgentTestRuntime
     private readonly object _collaborationGate = new();
     private readonly List<(Guid SessionId, string Capability)> _startedCollaborations = [];
     private readonly HashSet<Guid> _trackedCollaborations = [];
+    private readonly List<AgentTestCall> _calls = [];
 
     /// <summary>Gets progress values reported during callbacks in their original order.</summary>
     public IReadOnlyList<JsonElement> Progress => _progress;
+
+    /// <summary>
+    /// Gets every capability call the agent attempted, in order: its arguments and either the fixture's result or the
+    /// error raised. Calls to unregistered capabilities and fixture failures are included, so a test can assert what an
+    /// agent tried as well as what it achieved.
+    /// </summary>
+    public IReadOnlyList<AgentTestCall> Calls
+    {
+        get { lock (_calls) return _calls.ToList(); }
+    }
+
+    private void RecordCall(string capability, JsonElement arguments, JsonElement? result, string? error)
+    {
+        lock (_calls) _calls.Add(new AgentTestCall(_calls.Count + 1, capability, arguments.Clone(), result?.Clone(), error));
+    }
 
     /// <summary>
     /// Gets the chat-started and board-started collaborations that no personal card owns yet. A card owns a
@@ -126,7 +142,7 @@ public sealed class AgentTestRuntime
     internal AgentRuntimeContext CreateContext(
         string businessId, string installationId, AgentIdentity? identity, Action<string>? onMissingCapability)
     {
-        var invoker = new TestInvoker(_capabilities, ObserveCollaboration, onMissingCapability);
+        var invoker = new TestInvoker(_capabilities, ObserveCollaboration, RecordCall, onMissingCapability);
         return new AgentRuntimeContext(
             businessId,
             installationId,
@@ -199,6 +215,7 @@ public sealed class AgentTestRuntime
     private sealed class TestInvoker(
         IReadOnlyDictionary<string, TestCapability> capabilities,
         Action<string, JsonElement, JsonElement> observe,
+        Action<string, JsonElement, JsonElement?, string?> record,
         Action<string>? onMissingCapability)
         : IPlatformToolInvoker
     {
@@ -210,12 +227,18 @@ public sealed class AgentTestRuntime
             if (!capabilities.TryGetValue(capability, out var registered))
             {
                 onMissingCapability?.Invoke(capability);
-                throw new PlatformCapabilityException(
-                    capability,
-                    PlatformCapabilityErrorCode.Denied,
-                    $"Capability '{capability}' is not registered in this test runtime.");
+                var denied = $"Capability '{capability}' is not registered in this test runtime.";
+                record(capability, arguments, null, denied);
+                throw new PlatformCapabilityException(capability, PlatformCapabilityErrorCode.Denied, denied);
             }
-            var result = await registered.Handler(arguments, cancellationToken);
+            JsonElement result;
+            try { result = await registered.Handler(arguments, cancellationToken); }
+            catch (Exception error)
+            {
+                record(capability, arguments, null, error.Message);
+                throw;
+            }
+            record(capability, arguments, result, null);
             observe(capability, arguments, result);
             return result;
         }
@@ -255,4 +278,16 @@ public sealed class AgentTestRuntime
     private static string ToToolName(string capability) =>
         string.Concat(capability.Select(x => char.IsLetterOrDigit(x) ? char.ToLowerInvariant(x) : '_'))
             .Trim('_');
+}
+
+/// <summary>One capability call an agent attempted in an <see cref="AgentTestRuntime"/>.</summary>
+/// <param name="Sequence">The 1-based position of the call in the runtime's journal.</param>
+/// <param name="Capability">The capability name, such as <c>platform.coordination.submit.v1</c>.</param>
+/// <param name="Arguments">The arguments the agent sent.</param>
+/// <param name="Result">The fixture's result, or null when the call failed.</param>
+/// <param name="Error">The error raised for an unregistered capability or a failing fixture, or null on success.</param>
+public sealed record AgentTestCall(int Sequence, string Capability, JsonElement Arguments, JsonElement? Result, string? Error)
+{
+    /// <summary>True when the fixture returned a result.</summary>
+    public bool Succeeded => Error is null;
 }
