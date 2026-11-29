@@ -301,7 +301,14 @@ public sealed record AgentCoordinationArtifactSubmission(
     string Key,
     int PageOrdinal,
     bool IsFinalPage,
-    JsonElement Payload);
+    JsonElement Payload)
+{
+    /// <summary>Maximum UTF-8 byte length of the serialized JSON payload for one coordination artifact.</summary>
+    public static int MaximumPayloadBytes => 1024 * 1024;
+
+    public bool FitsPayloadLimit() =>
+        System.Text.Encoding.UTF8.GetByteCount(Payload.GetRawText()) <= MaximumPayloadBytes;
+}
 
 /// <summary>A durable coordination artifact whose digest was computed by the platform.</summary>
 public sealed record AgentCoordinationArtifact(

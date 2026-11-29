@@ -6,7 +6,7 @@ namespace CSweet.Agent.SDK.Tests;
 
 public sealed class AgentTestHostTests
 {
-    private sealed class TurnAgent(string answer) : CSweetAgentBase
+    private sealed class TurnAgent(string answer, AgentCoordinationArtifactSubmission? artifact = null) : CSweetAgentBase
     {
         public override string AgentId => "com.example.turn";
         public override string Version => "1.0.0";
@@ -14,7 +14,7 @@ public sealed class AgentTestHostTests
 
         public override Task<AgentCoordinationTurnResult> HandleCoordinationTurnAsync(
             AgentCoordinationTurnRequest request, AgentRuntimeContext context, CancellationToken token) =>
-            Task.FromResult(AgentCoordinationTurnResult.Continue(answer));
+            Task.FromResult(AgentCoordinationTurnResult.Continue(answer, artifact));
 
         public override Task HandleAttentionReviewAsync(
             AgentAttentionReviewContext review, AgentRuntimeContext context, CancellationToken token)
@@ -57,6 +57,35 @@ public sealed class AgentTestHostTests
         Assert.Equal(request.ExpectedRevision, accepted.ExpectedRevision);
         Assert.Equal(request.TurnOrdinal, accepted.ExpectedTurnOrdinal);
         Assert.Equal($"coordination-turn:{request.SessionId:N}:{request.TurnOrdinal}", accepted.IdempotencyKey);
+    }
+
+    [Theory]
+    [Trait("Category", "AgentHarness")]
+    [InlineData(1048576, true)]
+    [InlineData(1048577, false)]
+    public async Task Coordination_artifact_enforces_the_shared_UTF8_byte_boundary(int size, bool accepted)
+    {
+        var request = Request();
+        var session = new AgentCoordinationSession(request.SessionId, Guid.NewGuid(), Guid.Empty, Guid.Empty,
+            Guid.Empty, request.Self, request.Counterpart, request.Subject, request.Objective, [], "Active",
+            request.ExpectedRevision + 1, request.TurnOrdinal, null, false, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []);
+        var received = new List<RespondToAgentCoordinationRequest>();
+        var runtime = new AgentTestRuntime().RegisterCapability<RespondToAgentCoordinationRequest, AgentCoordinationSession>(
+            CommunicationCapabilities.CoordinationRespond, (r, _) => { received.Add(r); return Task.FromResult(session); });
+        var payload = JsonSerializer.SerializeToElement(new string('a', size - 2));
+        var artifact = new AgentCoordinationArtifactSubmission("planning.v1", "1", "scope", 0, true, payload);
+        var host = new AgentTestHost(new TurnAgent("Prepared the proposal for scope review.", artifact), runtime);
+        if (accepted)
+        {
+            Assert.True((await host.DeliverCoordinationTurnAsync(request)).Succeeded);
+            Assert.Equal(payload.GetRawText(), Assert.Single(received).Artifact!.Payload.GetRawText());
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.DeliverCoordinationTurnAsync(request));
+            Assert.Contains("1048576", error.Message);
+            Assert.Empty(received);
+        }
     }
 
     [Theory]

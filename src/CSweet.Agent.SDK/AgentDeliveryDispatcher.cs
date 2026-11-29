@@ -291,7 +291,6 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
 
     private static void ValidateCoordinationArtifact(AgentCoordinationArtifactSubmission artifact)
     {
-        const int maximumArtifactBytes = 256 * 1024;
         if (string.IsNullOrWhiteSpace(artifact.Type) || artifact.Type.Length > 200)
             throw new InvalidOperationException("A coordination artifact requires a stable type of at most 200 characters.");
         if (string.IsNullOrWhiteSpace(artifact.SchemaVersion) || artifact.SchemaVersion.Length > 50)
@@ -302,8 +301,8 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
             throw new InvalidOperationException("A coordination artifact page ordinal cannot be negative.");
         if (artifact.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             throw new InvalidOperationException("A coordination artifact requires a JSON payload.");
-        if (System.Text.Encoding.UTF8.GetByteCount(artifact.Payload.GetRawText()) > maximumArtifactBytes)
-            throw new InvalidOperationException("A coordination artifact cannot exceed 256 KiB.");
+        if (!artifact.FitsPayloadLimit())
+            throw new InvalidOperationException($"A coordination artifact cannot exceed {AgentCoordinationArtifactSubmission.MaximumPayloadBytes} UTF-8 bytes.");
     }
 
     private static bool IsAcknowledgementOnly(string content)

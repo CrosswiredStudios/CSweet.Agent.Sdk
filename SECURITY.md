@@ -5,6 +5,10 @@
 Please report suspected vulnerabilities privately to the repository maintainers. Do not include
 credentials, production data, or working exploits in public issues.
 
+## Coordination artifact size
+
+A single coordination artifact is bounded to 1 MiB of serialized UTF-8 JSON. Both the sending SDK and the receiving service enforce the shared limit before persisting a turn.
+
 ## Decision and work authorization
 
 Decision questions in SDK 5.46.0 use the decision and audience bound to the human’s chat turn.

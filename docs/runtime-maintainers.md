@@ -2,6 +2,10 @@
 
 The runtime owns callback lifetimes, transport, work leases, and recovery. Use the [authoring guide](creating-an-agent.md) for the public callback API.
 
+## Coordination artifact size
+
+`AgentCoordinationArtifactSubmission.FitsPayloadLimit()` measures the UTF-8 bytes of the serialized JSON payload, including quotes and escape sequences. The dispatcher and coordination service accept exactly `MaximumPayloadBytes` (1 MiB) and reject larger artifacts before submitting or storing the turn.
+
 ## Work recovery and review
 
 SDK 5.38.0 `WorkAvailabilityContext` reads authorized work/calendar observations and attributes them to the assessed owner. Observations and inspection windows are not allocations. Capacity is an inference-authored offer; null and zero have different meanings. Estimate cache keys bind the assessment contract and stable availability basis. Bookkeeping for the same board does not create independent demand or invalidate its own offer. SDK 5.36.0 dispatches `WorkContributionLinks` repair commitments before role-specific personal work.
