@@ -1,4 +1,4 @@
-# Reusable agent collaboration (SDK 3.35.0)
+# Agent collaboration
 
 Use `CollaborationActions` with `Platform.Communication` for documentation requests,
 clarification, review, and handoff. These are typed artifacts carried by the existing durable

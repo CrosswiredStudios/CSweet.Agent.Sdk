@@ -53,13 +53,9 @@ public sealed partial class AuthoringKitQualityTests
         "AGENTS.md",
         "AGENT_AUTHORING.md",
         "GRANTS.md",
-        "docs/creating-an-agent.md",
-        "docs/manifest-reference.md",
-        "docs/capabilities-and-events.md",
-        "docs/testing-and-release.md",
-        "docs/runtime-maintainers.md",
-        "docs/migrating-to-1.0.md",
-        "docs/migrating-to-2.0.md",
+        "docs/README.md",
+        "samples/HelloAgent/README.md",
+        "templates/CSweet.Agent.Template/README.md",
         "SECURITY.md",
         "python/README.md"
     ];
@@ -69,7 +65,8 @@ public sealed partial class AuthoringKitQualityTests
     {
         var root = RepositoryRoot();
         var missing = new List<string>();
-        foreach (var relative in MaintainedDocuments)
+        var guides = Directory.GetFiles(Path.Combine(root, "docs"), "*.md");
+        foreach (var relative in MaintainedDocuments.Union(guides.Select(path => Path.GetRelativePath(root, path))))
         {
             var path = Path.Combine(root, relative);
             Assert.True(File.Exists(path), $"Missing maintained document: {relative}");
@@ -92,7 +89,7 @@ public sealed partial class AuthoringKitQualityTests
     public void Version_IsSynchronizedAcrossAuthoringSurfaces()
     {
         var root = RepositoryRoot();
-        const string version = "5.47.0";
+        const string version = "5.47.1";
         var files = new[]
         {
             "src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj",
@@ -202,7 +199,7 @@ public sealed partial class AuthoringKitQualityTests
             "src",
             "CSweet.Agent.Template",
             "CSweet.Agent.Template.csproj"));
-        Assert.Contains("<PackageReference Include=\"CSweet.Agent.SDK\" Version=\"5.47.0\"", project);
+        Assert.Contains("<PackageReference Include=\"CSweet.Agent.SDK\" Version=\"5.47.1\"", project);
         Assert.DoesNotContain("<ProjectReference", project);
     }
 
@@ -214,10 +211,9 @@ public sealed partial class AuthoringKitQualityTests
         if (!Directory.Exists(artifactsDir))
             return; // The release pack command is the gate that supplies the archive.
 
-        var package = Directory.EnumerateFiles(
-                artifactsDir,
-                "CSweet.Agent.SDK.3.64.3.nupkg",
-                SearchOption.AllDirectories)
+        var project = System.Xml.Linq.XDocument.Load(Path.Combine(root, "src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj"));
+        var version = project.Descendants("Version").Single().Value;
+        var package = Directory.EnumerateFiles(artifactsDir, $"CSweet.Agent.SDK.{version}.nupkg", SearchOption.AllDirectories)
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .FirstOrDefault();
         if (package is null)
@@ -226,7 +222,11 @@ public sealed partial class AuthoringKitQualityTests
         using var archive = ZipFile.OpenRead(package);
         var entries = archive.Entries.Select(x => x.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Assert.Contains("lib/net10.0/CSweet.Agent.SDK.xml", entries);
+        Assert.Contains("README.md", entries);
+        Assert.Contains("AGENT_AUTHORING.md", entries);
         Assert.Contains("docs/AGENT_AUTHORING.md", entries);
+        foreach (var guide in Directory.GetFiles(Path.Combine(root, "docs"), "*.md"))
+            Assert.Contains("docs/" + Path.GetFileName(guide), entries);
         Assert.Contains("schemas/csweet-plugin.v2.schema.json", entries);
     }
 

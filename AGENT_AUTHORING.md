@@ -38,7 +38,7 @@ safely inferred:
 Default to `OnDemand` activation, one concurrent job, multiple installations supported, no
 configuration, no credentials, and `webAccess.mode` `None`.
 
-Agents that discuss decisions use the common `CSweetAgentBase` handler in SDK 5.47.0.
+Agents that discuss decisions use the common `CSweetAgentBase` handler.
 Keep the template’s chat and coordination subscriptions and request the coordination start,
 read and respond capabilities. The installation’s document and incident permissions determine
 which evidence the employee can read for the conversation. Configure the employee’s reasoning
@@ -63,7 +63,7 @@ provider and model to answer incoming clarification requests.
      --PublisherName "<publisher name>" `
      --AgentVersion <semantic-version> `
      --PrimaryCapability <capability.v1> `
-     --SdkVersion 5.47.0
+     --SdkVersion 5.47.1
    ```
 
 3. Replace the template request/response contract and handler with purpose-specific typed
@@ -150,7 +150,7 @@ typed coordination artifacts or the durable decision system rather than UI autom
   Use `caller-key` only when the input schema contains a stable caller-supplied idempotency key.
   Use `none` only for genuinely read-only or repeat-safe work.
 - Use exact object JSON Schemas with `additionalProperties: false` for stable typed contracts.
-- Set the lowest practical timeout, between 1 and 900 seconds.
+- Set the lowest practical timeout, between 1 and 86,400 seconds.
 - Do not declare `events.publishes`; business effects use explicit capabilities.
 - Do not add network rules unless the agent truly needs an external origin. All access remains
   brokered and installation-approved.
@@ -172,33 +172,12 @@ typed coordination artifacts or the durable decision system rather than UI autom
 Human-oriented explanations and examples are in
 [`docs/creating-an-agent.md`](docs/creating-an-agent.md).
 
-## Reusable collaboration
+## Platform guides
 
-See [agent collaboration](docs/collaboration.md) for typed documentation requests, read sharing, clarification, review, exact-revision handoffs, and durable dependency waits in SDK 3.46.1.
-
-## Acknowledged inference waits
-
-SDK 3.46.1 uses negotiated, lease-bound inference polling so acknowledged waiting does not consume the agent execution budget. See [LLM queue and deadlines](docs/llm-queue.md) for states, cancellation, ownership, runtime limits, and deployment requirements.
-
-## Business calendars
-
-Use context.Platform.Calendar.ReadAsync, CreateAsync, UpdateAsync, CancelAsync, or
-ScheduleAsync with the typed work-management calendar contracts. Requests are bound to the
-runtime business and employee; permission declarations require upgrade review.
-Use local wall-clock dates without offsets, an explicit time zone, stable creation keys, and
-the last observed revision for edits. Contributors edit their own events; managers can edit all.
-Scheduling others follows the reporting hierarchy and never expands execution authority.
-
-Subscribe to com.csweet.calendar.reminder-due.v1 and override HandleCalendarReminderAsync
-when role-specific reminder behavior is needed. The default callback reports receipt; scheduled
-work is delivered separately through the existing personal work queue.
-Calendar.WithToolsAsync(options) adds only approved calendar model tools and operating guidance
-to an existing harness. Calendar.GetResponseAsync(client, messages, ...) supplies a bounded
-function-invocation loop for simple agents. Preserve all existing execution and approval rules.
-### Compute workloads
-
-Use context.Platform.Compute and the request/result types in CSweet.Agent.SDK.Compute. See [compute authoring](docs/compute.md). Declare only needed ComputeCapabilities and subscribe to ComputeEvents.Changed. Preserve idempotency keys and generations in durable state; read current state after wake hints. Never ask users for scripts, provider credentials, image paths or technical setup IDs. Setup belongs to the application.
-
+- Use the [collaboration guide](docs/collaboration.md) for clarification, review, and revision-bound handoffs.
+- Use the [calendar guidance](docs/capabilities-and-events.md#business-calendars) for scheduling and reminder callbacks.
+- Use the [compute guide](docs/compute.md) for provisioning, grants, and recovery after a wake.
+- See [model queue and deadlines](docs/llm-queue.md) for waiting budgets and cancellation.
 
 ## Agents that require a project
 
@@ -215,7 +194,7 @@ See [manager authoring](docs/manager-agents.md) for shared monitoring, assessmen
 
 ## Shared delegation
 
-SDK 5.8.0 supplies typed delegation and work tracking with shared dispatch, durable reporting receipts, current access checks and bounded wake recovery. Follow the SDK docs/delegation-with-tracking.md guide. Delegation does not grant execution authority; memory does not own outstanding obligations.
+Use [delegation and tracking](docs/delegation-with-tracking.md) to route delegated work, retain reporting receipts, and recover outstanding requests.
 
 For resource needs, use `context.Platform.Resources.RequestAsync` with an exact project/profile
 and stable key. Managers opt into `SupportsResourceApproval` only after requesting resource

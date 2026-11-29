@@ -1,22 +1,12 @@
 # Manifest v2 reference
 
-SDK 5.7.1 adds provider-neutral enterprise `accounts` management for protocol 2.4 connectors.
-See [enterprise account contracts](connectors.md) for the native layout, bounded discovery,
-permission groups and policy links. Account setup uses `setup.required: false` and an explicit
-OAuth step in `accounts.setupFlow`; installation does not connect a user or grant business access.
-Older hosts must reject unsupported account semantics.
-
-SDK 3.35.0 adds protocol 2.1 [connector and dependency contracts](connectors.md).
-These require explicit host enforcement; declarations are not authority.
-
-Every executable agent repository has exactly one `csweet-plugin.json` at its root. The
-machine-readable definition is [`schemas/csweet-plugin.v2.schema.json`](../schemas/csweet-plugin.v2.schema.json).
+Place one `csweet-plugin.json` at the repository root. Use the [JSON Schema](../schemas/csweet-plugin.v2.schema.json) to check its shape and the [connector guide](connectors.md) for protocol-specific action and account declarations. The host reviews requested permissions at installation.
 
 ## Complete safe baseline
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/CrosswiredStudios/CSweetAgentSdk/main/schemas/csweet-plugin.v2.schema.json",
+  "$schema": "https://raw.githubusercontent.com/CrosswiredStudios/CSweet.Agent.Sdk/main/schemas/csweet-plugin.v2.schema.json",
   "manifestVersion": "2.0",
   "kind": "agent",
   "rolePolicy": {

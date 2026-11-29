@@ -29,19 +29,19 @@ between any two awaits, so the durable platform record—not the process—is th
 
 ## 1. Scaffold the repository
 
-Install the template from an SDK checkout and supply stable identities:
+From the SDK checkout root, install the template and generate a sibling project with stable identities.
 
 ```powershell
-dotnet new install ../CSweetAgentSdk/templates/CSweet.Agent.Template
-dotnet new csweet-agent --name ResearchAgent `
+dotnet new install ./templates/CSweet.Agent.Template
+dotnet new csweet-agent --name ResearchAgent --output ../ResearchAgent `
   --AgentId com.example.research-agent `
   --DisplayName "Research Agent" `
   --PublisherId com.example `
   --PublisherName "Example" `
   --AgentVersion 0.1.0 `
   --PrimaryCapability research.answer.v1 `
-  --SdkVersion 5.47.0
-cd ResearchAgent
+  --SdkVersion 5.47.1
+cd ../ResearchAgent
 dotnet test
 ```
 
@@ -224,6 +224,12 @@ provider emits, but never forward protected or encrypted reasoning blobs.
 Pass the optional `sensitivity` value to `CreateTurnStream` when the whole trace requires a level
 other than `Internal`; the server still applies chat authorization and sensitivity policy.
 
+### Read a structured decision
+
+Use `AgentModelJson.ReadAsync<T>` when a model returns a judgment as JSON. Set the request’s `Schema` explicitly or generate it with `AgentModelJson.SchemaFor<T>()`. Copy known identities and compute derived fields in code. Use `Normalize` to check the returned judgment and throw `AgentModelJsonException` with a field-specific correction if the result is contradictory.
+
+The helper returns the rejected reply and its validation problem to the model for up to two corrections by default. If the budget is exhausted, the exception exposes `Problem` and `Attempts` so the caller can report an actionable failure.
+
 ### Separate generation from persistence
 
 Treat a model-backed workflow as explicit stages: accept input, generate, validate, persist, then
@@ -322,21 +328,4 @@ C-Sweet previews the exact source, schemas, grants, events, network rules, and a
 Installation and hiring remain explicit owner actions. Runtime credentials are supplied only by
 C-Sweet inside the isolated container; do not add local credential or MCP configuration.
 
-See [Manifest reference](manifest-reference.md), [Capabilities and events](capabilities-and-events.md),
-[Durable agendas, chat intake, and structured interactions](durable-agendas-and-interactions.md),
-and [Testing and release](testing-and-release.md) for the review checklists.
-
-## Reusable collaboration
-
-See [agent collaboration](collaboration.md) for typed documentation requests, read sharing, clarification, review, exact-revision handoffs, and durable dependency waits in SDK 3.46.1.
-
-
-## Manager base type
-
-Declare `rolePolicy.baseType: "manager"` with `profile: "manager.v1"` and derive from
-`CSweetManagerAgentBase`. Product management and game production are specialized manager roles.
-See [manager authoring](manager-agents.md) for shared monitoring, assessment, recovery hooks and required grants.
-
-## Shared delegation
-
-SDK 5.8.0 supplies typed delegation and work tracking with shared dispatch, durable reporting receipts, current access checks and bounded wake recovery. Follow the SDK docs/delegation-with-tracking.md guide. Delegation does not grant execution authority; memory does not own outstanding obligations.
+Use the [testing and release guide](testing-and-release.md) for installed-runtime acceptance. The [documentation index](README.md) covers specialized callbacks, delegation, and manager roles.

@@ -1,4 +1,4 @@
-# Protocol 2.1–2.4 connector contracts (SDK 5.7.1)
+# Connector contracts for protocol 2.1–2.4
 
 ## Enterprise accounts and resources (protocol 2.4)
 

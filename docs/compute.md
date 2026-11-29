@@ -1,11 +1,9 @@
-SDK 5.0.4 runs ordinary networked npm restoration as a durable guest service with no overall installation deadline. Short compute commands launch or observe the job; runtime restarts reuse its stable identity and only a completed successful job receipt permits tests/build. A lost launch reply leads to observation rather than another install. The VM lease, explicit destruction and npm's own completion/failure remain authoritative.
-
 # Typed compute client
 
 Run routine development in the agent runtime and checkpoint the authorized Git workspace. `GetProjectDefaultsAsync` discovers the Office's capabilities. An assigned deployment or test that needs an isolated VM calls `RequestProjectWorkspaceAsync(projectId)` and then `ProvisionAsync` with a stable task key. When capacity is pending, retain the task and re-read current state on a compute wake. To reuse a stopped VM for that task, read its current state and call `StartIfStoppedAsync` under a reviewed `compute.start.v1` grant. A stopped VM keeps its disk and its lease terms. A fresh runtime can recover checkpointed source independently of any VM.
 
 
-SDK 3.46.1 exposes `context.Platform.Compute`. This calls the same authorized broker as the platform's MCP compute tools; agent authors do not implement MCP, provisioning, UAC or credential handling.
+Use `context.Platform.Compute` for typed environment and guest operations. This calls the same authorized broker as the platform's MCP compute tools; agent authors do not implement MCP, provisioning, UAC or credential handling.
 
 Use `CSweet.Agent.SDK.Compute` for typed requests, results, `ComputeCapabilities` and `ComputeEvents`. Declare only the capabilities your agent uses in its manifest. Declarations do not grant permission. Provisioning, lifecycle changes, command execution and network publication remain separately authorized.
 
@@ -46,7 +44,7 @@ instance and guest port. Outbound access, private networking and public exposure
 capability does not grant it. The Hyper-V provider supports no-network VMs and explicitly approved `outboundOnly` VMs.
 Docker inside a prepared guest image does not add host or outbound authority.
 
-## Isolated source snapshots (SDK 3.46.1)
+## Isolated source snapshots
 
 Workspace archive size, expanded size, and file-count limits are supplied by the C-Sweet runtime
 for each workload. Agent packages do not choose or compile these policy values. Operators can
@@ -54,7 +52,9 @@ adjust the matching C-Sweet workspace-sync configuration without rebuilding the 
 
 `git.workspace.sync.v1` transfers an authorized workspace snapshot through Core. `context.Platform.Git.MaterializeAsync` creates a runtime-local writable copy and returns its local path; the platform path from Prepare is an opaque workspace location, not a shared filesystem mount. `UploadAsync` sends edited files back before inspection/publication. Existing edits are preserved on repeated materialization; after runtime loss, the latest uploaded snapshot is restored.
 
-Transfer requires the sync declaration plus existing preparation/publication authority for the exact assignment. No repository coordinates or credentials are accepted. Limits are 512 KiB compressed per snapshot, 16 MiB content and 4,096 files. Git metadata, redirected paths and traversal are rejected; local `.csweet` control files are excluded from uploads. An uploaded snapshot does not itself publish a commit.
+With a work branch and a Git-capable runtime, the workspace client can clone and push commits. See [runtime Git access](runtime-maintainers.md#runtime-git-access-5170) for how the SDK chooses the transfer mode.
+
+Snapshot transfer requires the sync declaration plus existing preparation/publication authority for the exact assignment. No repository coordinates or credentials are accepted. Git metadata, redirected paths and traversal are rejected; local `.csweet` control files are excluded from uploads. An uploaded snapshot does not itself publish a commit.
 
 ### Requester-controlled lifetime
 

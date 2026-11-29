@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <PackageId>CSweet.Agent.SDK</PackageId>
-    <Version>5.47.0</Version>
+    <Version>5.47.1</Version>
     <PackageVersion Condition="'$(CSweetAgentSdkPackageVersion)' != ''">$(CSweetAgentSdkPackageVersion)</PackageVersion>
     <Authors>C-Sweet</Authors>
     <Company>C-Sweet</Company>
@@ -13,7 +13,7 @@
     <PackageTags>csweet;agents;agent-sdk;mcp</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/CrosswiredStudios/CSweetAgentSdk</RepositoryUrl>
+    <RepositoryUrl>https://github.com/CrosswiredStudios/CSweet.Agent.Sdk</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <IncludeSymbols>true</IncludeSymbols>
@@ -40,22 +40,9 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\GRANTS.md" Pack="true" PackagePath="\" />
-    <None Include="..\..\AGENT_AUTHORING.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\manager-agents.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\staffing-reviews.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\creating-an-agent.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\manifest-reference.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\collaboration.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\llm-queue.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\compute.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\connectors.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\capabilities-and-events.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\testing-and-release.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\agent-operating-contract.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\hierarchical-delivery.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\planning-lifecycle.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\delegation-with-tracking.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\docs\migrating-to-2.0.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\AGENT_AUTHORING.md" Pack="true" PackagePath="\;docs\" />
+    <None Include="..\..\docs\*.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\SECURITY.md" Pack="true" PackagePath="\" />
     <None Include="..\..\schemas\csweet-plugin.v2.schema.json" Pack="true" PackagePath="schemas\" />
   </ItemGroup>
 </Project>

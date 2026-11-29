@@ -76,7 +76,7 @@ publish a product. Public launch continues to require its own actual authorizati
 All events are wake hints. Read current authorized state on reconnect and make mutations
 idempotent. `DurableWorkHandoff` checkpoints input-bound judgments or idempotent domain handoffs;
 external effects still require their own domain receipts.
-# Staffing corrections (5.29.0)
+## Staffing corrections (5.29.0)
 
 Resource-change reads include authorized pending `Corrections` independently of recent request
 history. Treat their event as a wake hint and rediscover on reconnect. An unresolved correction

@@ -1,4 +1,4 @@
-# LLM queue and waiting budgets (SDK 3.35.0)
+# LLM queue and waiting budgets
 
 During a leased agent callback, `context.CreateChatClient(...)` automatically uses the host's
 authenticated inference job protocol when advertised. Agents keep using the same public chat

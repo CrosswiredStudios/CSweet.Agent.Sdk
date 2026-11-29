@@ -1,6 +1,11 @@
-SDK 5.0.4 runs ordinary networked npm restoration as a durable guest service with no overall installation deadline. Short compute commands launch or observe the job; runtime restarts reuse its stable identity and only a completed successful job receipt permits tests/build. A lost launch reply leads to observation rather than another install. The VM lease, explicit destruction and npm's own completion/failure remain authoritative.
-
 # Security Policy
+
+## Reporting a vulnerability
+
+Please report suspected vulnerabilities privately to the repository maintainers. Do not include
+credentials, production data, or working exploits in public issues.
+
+## Decision and work authorization
 
 Decision questions in SDK 5.46.0 use the decision and audience bound to the human’s chat turn.
 Headquarters selects the evidence contacts and document revisions. Both employees read records
@@ -187,9 +192,6 @@ HTTP or execution escape hatch. Hosts must enforce both control and provider-ope
 exact-package account bindings, current authority, exact approvals and result ownership. Changed
 events are wake hints, not authority. Never release results after their bound authority is revoked,
 and never automatically retry an action whose external outcome is uncertain.
-
-Please report suspected vulnerabilities privately to the repository maintainers. Do not include
-credentials, production data, or working exploits in public issues.
 
 ## Event identity boundary
 
