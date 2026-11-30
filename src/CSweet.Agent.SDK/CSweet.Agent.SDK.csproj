@@ -38,11 +38,11 @@
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.401" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
-    <None Include="..\..\GRANTS.md" Pack="true" PackagePath="\" />
-    <None Include="..\..\AGENT_AUTHORING.md" Pack="true" PackagePath="\;docs\" />
-    <None Include="..\..\docs\*.md" Pack="true" PackagePath="docs\" />
-    <None Include="..\..\SECURITY.md" Pack="true" PackagePath="\" />
-    <None Include="..\..\schemas\csweet-plugin.v2.schema.json" Pack="true" PackagePath="schemas\" />
+    <None Include="../../README.md" Pack="true" PackagePath="README.md" />
+    <None Include="../../GRANTS.md" Pack="true" PackagePath="GRANTS.md" />
+    <None Include="../../AGENT_AUTHORING.md" Pack="true" PackagePath="AGENT_AUTHORING.md;docs/AGENT_AUTHORING.md" />
+    <None Include="../../docs/*.md" Pack="true" PackagePath="docs/%(Filename)%(Extension)" />
+    <None Include="../../SECURITY.md" Pack="true" PackagePath="SECURITY.md" />
+    <None Include="../../schemas/csweet-plugin.v2.schema.json" Pack="true" PackagePath="schemas/csweet-plugin.v2.schema.json" />
   </ItemGroup>
 </Project>
