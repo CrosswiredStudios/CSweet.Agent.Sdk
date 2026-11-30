@@ -47,6 +47,16 @@ public sealed partial class PlatformComputeClient
             new { defaults = true, workstreamId = projectId, requestWorkspace = true }, token);
     }
 
+    /// <summary>Request a workspace that satisfies the required guest OS, preferring the specified family or distribution when available.</summary>
+    public Task<ComputeDefaults> RequestProjectWorkspaceAsync(Guid projectId, string? requiredOs, string? preferredOs, CancellationToken token = default)
+    {
+        Id(projectId);
+        var request = new Dictionary<string, object> { ["defaults"] = true, ["workstreamId"] = projectId, ["requestWorkspace"] = true };
+        if (requiredOs != null) request.Add("requiredOs", requiredOs);
+        if (preferredOs != null) request.Add("preferredOs", preferredOs);
+        return _platform.InvokeAsync<object, ComputeDefaults>(ComputeCapabilities.Read, request, token);
+    }
+
     public Task<ComputeEnvironment> ReadAsync(Guid environmentId, CancellationToken token = default)
     {
         Id(environmentId);

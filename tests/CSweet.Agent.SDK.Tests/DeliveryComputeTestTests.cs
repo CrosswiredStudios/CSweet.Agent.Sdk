@@ -79,7 +79,7 @@ public sealed class DeliveryComputeTestTests
             Options(Guid.NewGuid())));
     }
 
-    [Theory]
+    [Theory, Trait("Category", "AgentHarness")]
     [InlineData("success","approved")]
     [InlineData("unknown","changes_requested")]
     [InlineData("wrong-generation","changes_requested")]
@@ -95,6 +95,7 @@ public sealed class DeliveryComputeTestTests
     [InlineData("pending-publication","awaiting-compute")]
     [InlineData("archive-changes-once","approved")]
     [InlineData("archive-keeps-changing","changes_requested")]
+    [InlineData("node-office-restore","approved")]
     [InlineData("node-success","approved")]
     [InlineData("node-denied","awaiting-compute")]
     [InlineData("node-restore-failed","changes_requested")]
@@ -131,7 +132,8 @@ public sealed class DeliveryComputeTestTests
             JsonSerializer.SerializeToElement(new {}),JsonSerializer.SerializeToElement(new {}),[],[],candidate)
             { OrganizationUserId = employee, AgentInstallationId = installation };
         var node = condition.StartsWith("node-", StringComparison.Ordinal) || condition == "lost-restore";
-        var networked = node;
+        var office = condition == "node-office-restore";
+        var networked = node && !office;
         var source = node ? NodeArchive(withTest:!condition.StartsWith("node-legacy-",StringComparison.Ordinal) || condition=="node-legacy-defined-test") : Archive("index.html"); var hash = Convert.ToHexStringLower(SHA256.HashData(source));
         AgentOperatingStateResponse? state = null;
         var environment = new ComputeEnvironment(Guid.NewGuid(),1,1,"running","ready","ephemeral",DateTimeOffset.UtcNow,DateTimeOffset.UtcNow.AddHours(1),null);
@@ -172,7 +174,7 @@ public sealed class DeliveryComputeTestTests
             .RegisterCapability<JsonElement,JsonElement>(ComputeCapabilities.Read,(r,token) => {
                 object response = r.TryGetProperty("defaults",out _) ? Options(project) with {
                     State=condition=="pending-setup" ? "Pending" : "Ready",
-                    Features = networked ? Options(project).Features.Append("outbound-network-v1").ToArray() : Options(project).Features } :
+                    Features = office ? Options(project).Features.Append("office-npm-restore-v1").ToArray() : networked ? Options(project).Features.Append("outbound-network-v1").ToArray() : Options(project).Features } :
                     r.TryGetProperty("operationId",out var id) ? receipts[id.GetGuid()] : (object)environment;
                 return Task.FromResult(JsonSerializer.SerializeToElement(response,Json)); })
             .RegisterCapability<ReadWorkDeliveryEvidenceRequest,WorkDeliveryEvidenceResponse>(WorkDeliveryCapabilities.Evidence,
@@ -251,7 +253,12 @@ public sealed class DeliveryComputeTestTests
                 accepted[pending.IdempotencyKey]=receipts[oldId];requests[pending.IdempotencyKey]=pending;
             }
             AgentWorkResult result;
-            try {result=await DeliveryBuildReadiness.ExecuteAsync(assignment,runtime.CreateContext(assignment.OrganizationId.ToString(),installation.ToString()),default);}
+            try
+            {
+                var host = new CSweet.Agent.Testing.AgentTestHost(new ReadinessAgent(), runtime,
+                    businessId: assignment.OrganizationId.ToString(), installationId: installation.ToString());
+                result = await host.ExecuteCapabilityAsync(DeliveryBuildReadiness.ExecutionCapability, assignment);
+            }
             catch(OperationCanceledException) when(condition.StartsWith("lost-",StringComparison.Ordinal)){continue;}
             outcome=result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
             if(outcome.OutcomeCode!="awaiting-compute" || deniedRestore || condition is "pending-setup" or "pending-command" or "node-network-denied" or "node-cleanup-in-progress" or "node-repeated-retired" ||
@@ -264,7 +271,7 @@ public sealed class DeliveryComputeTestTests
             var proof=Assert.Single(outcome.Output.Deserialize<WorkDeliveryReviewResult>(Json)!.ComputeTests);
             Assert.Equal(repository.CandidateCommitSha,proof.CommitSha); Assert.Equal(hash,proof.ArchiveSha256);
             var restarted=condition=="archive-changes-once";
-            var extra=condition=="node-legacy-no-test"?2:condition=="node-slow-job"?2:condition=="node-observe-unknown"?1:0;
+            var extra=office?-1:condition=="node-legacy-no-test"?2:condition=="node-slow-job"?2:condition=="node-observe-unknown"?1:0;
             Assert.Equal(node?4+extra:restarted?3:2,requests.Count);
             Assert.Equal(node?6+extra:restarted?5:4,proof.Generation);Assert.Equal(proof.Generation-1,receipts[proof.ValidationOperationId].Generation);
             Assert.Equal(proof.Generation,receipts[proof.PublicationOperationId].Generation);Assert.Single(publicationRequests);
@@ -287,6 +294,16 @@ public sealed class DeliveryComputeTestTests
         }
         if(deniedRestore) Assert.Contains("network.outbound.v1", outcome!.Summary);
         if(condition is "node-restore-failed" or "node-unknown") Assert.Empty(publicationRequests);
+    }
+
+    private sealed class ReadinessAgent : ICSweetAgent
+    {
+        public string AgentId => "compute-readiness-test";
+        public string Version => "1.0.0";
+        public Task HandleEventAsync(AgentEventEnvelope message, AgentRuntimeContext context, CancellationToken token) =>
+            throw new NotSupportedException();
+        public Task<AgentWorkResult> ExecuteCapabilityAsync(AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken token) =>
+            DeliveryBuildReadiness.ExecuteAsync(request.Arguments.Deserialize<WorkExecutionAssignment>(Json)!, context, token);
     }
 
     internal static byte[] NodeArchive(string? lockfile = null,bool withTest=true)

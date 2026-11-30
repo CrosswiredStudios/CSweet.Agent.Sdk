@@ -75,7 +75,7 @@ public static partial class DeliveryComputeTest
                             return NoRunnableOutputOutcome(assignment, plan, candidate);
                         throw new InvalidOperationException(NoRunnablePackage);
                     }
-                    state = state with { Networked = selected == "node", Mode = selected };
+                    state = state with { Networked = selected == "node" && !options.Features.Contains("office-npm-restore-v1"), Mode = selected };
                 }
                 else state = state with { Networked = false }; // Retain already-submitted legacy request terms.
                 await Save();
@@ -85,7 +85,7 @@ public static partial class DeliveryComputeTest
                 var desired = $"project-test{(state.Networked == true ? "-internet" : "")}:{plan.WorkstreamId:N}";
                 if (state.EnvironmentAttempt > 0) desired += ":" + state.EnvironmentAttempt;
                 var environment = await context.Platform.Compute.ProvisionAsync(new(plan.WorkstreamId, desired, desired,
-                    new("linux", "x64", template, new(2, 2048, 20480), options.MaximumLifetimeSeconds,
+                    new(options.OperatingSystem, options.Architecture, template, new(2, 2048, 20480), options.MaximumLifetimeSeconds,
                         Network: state.Networked == true ? new("outboundOnly", true) : null)), ct);
                 state = state with { EnvironmentId = environment.Id };
                 await Save();
