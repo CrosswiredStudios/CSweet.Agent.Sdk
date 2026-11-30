@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CSweet.Agent.Testing;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.Extensions.AI;
 
@@ -8,6 +10,89 @@ namespace CSweet.Agent.SDK.Tests;
 
 public sealed class DocumentEvidenceTests
 {
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Document_author_reads_leased_baseline_and_rejects_a_different_snapshot(bool wrongCommit)
+    {
+        var json = JsonSerializerOptions.Web;
+        const string snapshot = "053567b0e33383f7b4938c62ab4a725f806fd1a3";
+        const string evidence = "chromium-canvas-startup-primitives passed 20/20";
+        const string source = """{"scripts":{"build":"vite build"}}""";
+        var repository = Guid.NewGuid();
+        var candidate = new WorkDeliveryCandidate("pinned", 1, [new(repository, "csweet/story/1", "csweet/story/1", snapshot, snapshot, snapshot)], []);
+        var assignment = JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with
+        {
+            Scope = WorkExecutionScopes.Task, SprintId = Guid.NewGuid(), SprintExecutionId = Guid.NewGuid(), PolicyRevisionId = Guid.NewGuid(),
+            ItemId = Guid.NewGuid(), StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
+            DeliveryPlanId = Guid.NewGuid(), ExecutionId = Guid.NewGuid(), Candidate = candidate, PriorOutcomes = [],
+            Item = JsonSerializer.SerializeToElement(new { description = "Inspect the SHA-linked browser baseline." }, json),
+            Input = JsonSerializer.SerializeToElement(new { }, json),
+            Evidence = [new("dependency-code.v1", "VG6595B78E3B-8", evidence), new("manager-direction", "Authorized retry direction", "Task 0 refers to task 1.")]
+        };
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        using (var writer = new StreamWriter(archive.CreateEntry("package.json").Open()))
+            writer.Write(source);
+        var bytes = buffer.ToArray();
+        var calls = 0;
+        var runtime = new AgentTestRuntime().RegisterCapability<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(
+            WorkDeliveryCapabilities.Evidence, (request, _) =>
+            {
+                Assert.Equal(assignment.DeliveryPlanId, request.PlanId);
+                Assert.Equal(assignment.ExecutionId, request.ExecutionId);
+                Assert.Equal(repository, request.RepositoryId);
+                return Task.FromResult(new WorkDeliveryEvidenceResponse(candidate, [], bytes,
+                    Convert.ToHexStringLower(SHA256.HashData(bytes)), wrongCommit ? new string('f', 40) : snapshot));
+            });
+        _ = new OperatingStateFixture(runtime);
+        runtime.RegisterCapability<JsonElement, object>(PlatformCapabilities.LlmChatStream, (request, _) =>
+        {
+            if (calls++ == 0)
+            {
+                Assert.Contains("Inspect the SHA-linked browser baseline.", request.GetRawText());
+                Assert.Contains(evidence, request.GetRawText());
+                Assert.Contains("Task 0 refers to task 1.", request.GetRawText());
+                return Task.FromResult<object>(new { contents = new[] { new { kind = "function_call", callId = "read-package",
+                    name = "read_assigned_source", arguments = new { repositoryIndex = 0, path = "package.json", offset = 0 } } } });
+            }
+            var toolResult = request.GetProperty("messages").EnumerateArray()
+                .SelectMany(m => m.GetProperty("contents").EnumerateArray()).Last(c => c.GetProperty("kind").GetString() == "function_result");
+            if (wrongCommit)
+            {
+                Assert.Contains("did not match", toolResult.ToString());
+                Assert.DoesNotContain("vite build", toolResult.ToString());
+            }
+            else
+            {
+                Assert.Contains("vite build", toolResult.ToString());
+                Assert.Contains(snapshot, toolResult.ToString());
+            }
+            return Task.FromResult<object>(new { text = "Recorded the evidence available for the pinned baseline." });
+        });
+        var host = new AgentTestHost(new EvidenceAuthor(), runtime);
+        var result = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(2, calls);
+        Assert.Single(runtime.Calls, c => c.Capability == WorkDeliveryCapabilities.Evidence);
+    }
+
+    private sealed class EvidenceAuthor : CSweetAgentBase
+    {
+        public override string AgentId => "com.example.evidence-author";
+        public override string Version => "1.0.0";
+
+        protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(AgentCapabilityRequest request,
+            AgentRuntimeContext context, CancellationToken ct)
+        {
+            var assignment = DeserializePayload<WorkExecutionAssignment>(request.Arguments)!;
+            using var client = context.CreateChatClient(new AgentLlmSelection(Guid.NewGuid(), "fixture"));
+            var draft = await DocumentWork.AuthorAsync(assignment, new([], [], []), [], context, client,
+                "Compare the dependency's published evidence to the assigned source file.", null, ct);
+            return AgentWorkResult.Success(draft);
+        }
+    }
+
     [Theory]
     [InlineData("Accepted", false)] [InlineData("Draft", false)] [InlineData("Accepted", true)]
     public async Task EvidenceRequiresTheExactAcceptedContentRatherThanAnIdentityLabel(string status, bool tampered)
