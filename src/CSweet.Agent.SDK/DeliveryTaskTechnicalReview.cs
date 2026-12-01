@@ -29,7 +29,7 @@ public static class DeliveryTaskTechnicalReview
         // receipts are checked on every final decision. A new target or changed assignment cannot inherit them.
         var scope = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { BranchDiffTechnicalReview.Policy,
             assignment.BoardId, item.Id, item.PlanningRevision, assignment.DeliveryPlanId, assignment.ScopeRevision,
-            context.InstallationId, item.Planning, item.Delivery, candidate.RepositoryId, candidate.SourceBranch,
+            context.InstallationId, item.Planning, item.Delivery, candidate.RepositoryId,
             candidate.TargetBranch, candidate.TargetCommitSha }, Json));
         string Key(ReviewSection section) =>
             $"task-file:{item.Id:N}:{BranchDiffTechnicalReview.Hash(scope + ":" + section.CacheKey)}";
@@ -60,7 +60,7 @@ public static class DeliveryTaskTechnicalReview
                 throw new InvalidOperationException("A concurrent review retained different file evidence; resume from the accepted ledger.");
         }
         var candidateFingerprint = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { scope, assignment.AssignmentRevision,
-            candidate.PublicationId, candidate.CandidateCommitSha, candidate.PatchDigest, candidate.ChangedFiles,
+            candidate.PublicationId, candidate.SourceBranch, candidate.CandidateCommitSha, candidate.PatchDigest, candidate.ChangedFiles,
             candidate.RemovedFiles, candidate.ImplementationEvidence }, Json));
         var historyKey = $"task-review-open:{item.Id:N}:{scope}";
         AgentOperatingState<BranchDiffTechnicalReview.ReviewHistory>? history = null;
@@ -81,7 +81,7 @@ public static class DeliveryTaskTechnicalReview
         var current = await context.Platform.Work.ReadItemAsync(new(assignment.BoardId, item.Id), ct);
         if (latest.PublicationId != candidate.PublicationId || latest.CandidateCommitSha != candidate.CandidateCommitSha ||
             latest.TargetCommitSha != candidate.TargetCommitSha || latest.PatchDigest != candidate.PatchDigest ||
-            latest.RepositoryId != candidate.RepositoryId || latest.TargetBranch != candidate.TargetBranch ||
+            latest.RepositoryId != candidate.RepositoryId || latest.TargetBranch != candidate.TargetBranch || latest.SourceBranch != candidate.SourceBranch ||
             !latest.ImplementationEvidence.SequenceEqual(candidate.ImplementationEvidence) ||
             !latest.ChangedFiles.SequenceEqual(candidate.ChangedFiles) || !latest.RemovedFiles.SequenceEqual(candidate.RemovedFiles) ||
             current.PlanningRevision != item.PlanningRevision ||
