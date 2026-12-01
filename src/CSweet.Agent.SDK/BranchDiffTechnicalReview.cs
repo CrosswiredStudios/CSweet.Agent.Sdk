@@ -35,6 +35,7 @@ internal static partial class BranchDiffTechnicalReview
     internal sealed record Decision(string SourceCommitSha, string TargetCommitSha, bool Approved, string Summary, IReadOnlyList<string> Findings)
     {
         public IReadOnlyList<Resolution> Resolutions { get; init; } = [];
+        public IReadOnlyList<string> OpenFindingIds { get; init; } = [];
         public IReadOnlyList<Criterion> Criteria { get; init; } = [];
         public int CoveredCharacters { get; init; }
         public int PageCount { get; init; }
@@ -145,7 +146,7 @@ internal static partial class BranchDiffTechnicalReview
         var findings = open.Select(Describe).Concat(final.Criteria.Where(c => !c.Satisfied)
                 .Select(c => c.CriterionText + ": " + c.Evidence)).Distinct().ToArray();
         return new(reference.CandidateCommitSha, reference.TargetCommitSha, final.Approved, final.Summary, findings)
-            { Resolutions = final.Resolutions, Criteria = final.Criteria, CoveredCharacters = patch.Length, PageCount = transportPages, SectionCount = reviews.Count, ReusedSections = reused, OpenFindings = open };
+            { Resolutions = final.Resolutions, OpenFindingIds = open.Select(IssueId).ToArray(), Criteria = final.Criteria, CoveredCharacters = patch.Length, PageCount = transportPages, SectionCount = reviews.Count, ReusedSections = reused, OpenFindings = open };
     }
     internal sealed record VerificationCheck(string? Note, string? MissingReceipt);
 

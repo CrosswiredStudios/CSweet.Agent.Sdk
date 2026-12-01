@@ -63,7 +63,7 @@ provider and model to answer incoming clarification requests.
      --PublisherName "<publisher name>" `
      --AgentVersion <semantic-version> `
      --PrimaryCapability <capability.v1> `
-     --SdkVersion 5.49.0
+     --SdkVersion 5.49.1
    ```
 
 3. Replace the template request/response contract and handler with purpose-specific typed
