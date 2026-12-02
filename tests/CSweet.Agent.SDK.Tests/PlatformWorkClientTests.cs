@@ -6,6 +6,39 @@ namespace CSweet.Agent.SDK.Tests;
 public sealed class PlatformWorkClientTests
 {
     [Theory]
+    [InlineData(PlatformCapabilityErrorCode.ValidationFailed, "JSON Schema validation failed: $.body is too long.", true)]
+    [InlineData(PlatformCapabilityErrorCode.ValidationFailed, "JSON Schema validation failed: $.body is too long. The comment contains 10658 characters. The limit is 8192.", true)]
+    [InlineData(PlatformCapabilityErrorCode.ValidationFailed, "JSON Schema validation failed: $.idempotencyKey is too long.", false)]
+    [InlineData(PlatformCapabilityErrorCode.Denied, "Comment grant required.", false)]
+    public async Task Comment_result_leaves_recovery_to_the_agent(PlatformCapabilityErrorCode code, string message, bool bodyTooLong)
+    {
+        var requests = new List<CommentOnWorkItemRequest>();
+        var failure = new PlatformCapabilityException(WorkItemCapabilities.Comment, code, message, retryable: false);
+        var runtime = new AgentTestRuntime().RegisterCapability<CommentOnWorkItemRequest, WorkItemComment>(
+            WorkItemCapabilities.Comment, (request, _) =>
+            {
+                requests.Add(request);
+                if (requests.Count == 1) throw failure;
+                return Task.FromResult(new WorkItemComment(Guid.NewGuid(), request.ItemId, "Agent", Guid.NewGuid(),
+                    "QA", request.Body, 1, DateTimeOffset.UtcNow, null));
+            });
+        var work = runtime.CreateContext().Platform.Work;
+        var original = new CommentOnWorkItemRequest(Guid.NewGuid(), Guid.NewGuid(), new string('x', 10658), "same-comment");
+        var rejected = await work.TryCommentAsync(original);
+        Assert.False(rejected.Succeeded);
+        Assert.Null(rejected.Comment);
+        Assert.Same(failure, rejected.Error);
+        Assert.Equal(bodyTooLong, rejected.BodyTooLong);
+        Assert.Single(requests);
+        var revised = original with { Body = "QA passed." };
+        var accepted = await work.TryCommentAsync(revised);
+        Assert.True(accepted.Succeeded);
+        Assert.Null(accepted.Error);
+        Assert.Equal(revised.Body, accepted.Comment!.Body);
+        Assert.Equal(new[] { original, revised }, requests);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ApprovalDecision_PreservesExactReviewIdentityAndOutcome(bool approved)
