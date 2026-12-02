@@ -9,7 +9,7 @@ Processes a bounded request for C-Sweet.
 | Primary capability | `example.execute.v1` |
 | Default activation | `OnDemand` |
 | Web access | `None` |
-| SDK | `CSweet.Agent.SDK` 5.49.1 |
+| SDK | `CSweet.Agent.SDK` 5.51.0 |
 
 The [manifest](csweet-plugin.json) lists the input and output schemas, requested permissions, and event subscriptions. Configure the employee’s reasoning provider and model to handle decision questions and clarification requests.
 

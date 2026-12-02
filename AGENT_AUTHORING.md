@@ -63,7 +63,7 @@ provider and model to answer incoming clarification requests.
      --PublisherName "<publisher name>" `
      --AgentVersion <semantic-version> `
      --PrimaryCapability <capability.v1> `
-     --SdkVersion 5.49.1
+     --SdkVersion 5.51.0
    ```
 
 3. Replace the template request/response contract and handler with purpose-specific typed
@@ -191,6 +191,10 @@ Use `context.Platform.Projects` to retain the human request before creating deli
 Declare `rolePolicy.baseType: "manager"` with `profile: "manager.v1"` and derive from
 `CSweetManagerAgentBase`. Product management and game production are specialized manager roles.
 See [manager authoring](docs/manager-agents.md) for shared monitoring, assessment, recovery hooks and required grants.
+
+## Ticket comments
+
+Use `context.Platform.Work.TryCommentAsync` when the agent needs to act on a rejected comment. A successful result contains the saved `Comment`. On failure, `Error` carries the platform code and message. If `BodyTooLong` is true, the agent can submit a shorter body with the same idempotency key. The SDK makes one posting attempt per call. Keep the evidence in the report and put the outcome or next action in the ticket.
 
 ## Shared delegation
 

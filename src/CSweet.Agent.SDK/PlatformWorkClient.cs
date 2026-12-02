@@ -3,6 +3,20 @@ using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Agent.SDK.WorkManagement;
 
+/// <summary>The posted comment or the platform error from one posting attempt.</summary>
+public sealed class WorkItemCommentResult
+{
+    internal WorkItemCommentResult(WorkItemComment comment) => Comment = comment;
+    internal WorkItemCommentResult(PlatformCapabilityException error) => Error = error;
+
+    public WorkItemComment? Comment { get; }
+    public PlatformCapabilityException? Error { get; }
+    public bool Succeeded => Comment is not null;
+    public bool BodyTooLong => Error is { Code: PlatformCapabilityErrorCode.ValidationFailed } &&
+        (Error.Message.StartsWith("JSON Schema validation failed: $.body is too long.", StringComparison.Ordinal) ||
+         Error.Message.StartsWith("Comment body cannot exceed ", StringComparison.Ordinal));
+}
+
 /// <summary>Typed, grant-governed access to C-Sweet work management.</summary>
 public sealed class PlatformWorkClient
 {
@@ -92,6 +106,14 @@ public sealed class PlatformWorkClient
         CommentOnWorkItemRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync<CommentOnWorkItemRequest, WorkItemComment>(
             WorkItemCapabilities.Comment, request, cancellationToken);
+
+    /// <summary>Post once and return a platform error to the caller. Cancellation and transport exceptions propagate.</summary>
+    public async Task<WorkItemCommentResult> TryCommentAsync(
+        CommentOnWorkItemRequest request, CancellationToken cancellationToken = default)
+    {
+        try { return new(await CommentAsync(request, cancellationToken)); }
+        catch (PlatformCapabilityException error) { return new(error); }
+    }
 
     public Task<WorkItemCommentPage> ReadCommentsAsync(
         ReadWorkItemCommentsRequest request, CancellationToken cancellationToken = default) =>
