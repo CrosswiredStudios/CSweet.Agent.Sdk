@@ -24,6 +24,24 @@ public sealed class WorkContributionsTests
         Assert.Equal("Blocked",(await f.Run("qualified generalist")).Disposition);
     }
 
+    [Theory]
+    [InlineData("Try a smaller room first. A playtest should measure where players stop.", "Try a smaller room first. A playtest should measure where players stop.", "")]
+    [InlineData("""{"assessment":"Timing needs a trial","proposedChange":"Shorten the room","evidenceNeeded":["playtest","timing"]}""", "Timing needs a trial", "playtest\ntiming")]
+    public async Task RetainsOriginalAdviceAndStructuredEvidenceOnRedelivery(string reply, string assessment, string evidence)
+    {
+        var fixture = new Fixture { Reply = reply };
+        var first = await fixture.Run("reviewer");
+        var replay = await fixture.Run("reviewer");
+        Assert.Equal("Completed", first.Disposition);
+        Assert.Equal(reply, first.Content);
+        var fields = first.Artifact!.Payload;
+        Assert.Equal(assessment, fields.GetProperty("assessment").GetString());
+        Assert.Equal(evidence, fields.GetProperty("evidenceNeeded").GetString());
+        Assert.Equal(first.Content, replay.Content);
+        Assert.Equal(fields.GetRawText(), replay.Artifact!.Payload.GetRawText());
+        Assert.Equal(1, fixture.Calls);
+    }
+
     [Fact]
     public void PlanningStructureIsCheckedWithoutAQualityAgentAndStaleEffortIsRejected()
     {
@@ -43,6 +61,7 @@ public sealed class WorkContributionsTests
         private readonly AgentCoordinationTurnRequest request;
         public Guid CurrentManager,CurrentSource;
         public int Calls;
+        public string Reply = """{"assessment":"Interaction warrants a bounded experiment","proposedChange":"Try a small playable slice","evidenceNeeded":"Observed sessions against the exact build"}""";
         public Action? OnModel;
         public Fixture()
         {
@@ -61,7 +80,7 @@ public sealed class WorkContributionsTests
                     states[r.StateKey]=value;return Task.FromResult(value);
                 })
                 .RegisterCapability<JsonElement,object>(PlatformCapabilities.LlmChatStream,(_,_)=> {
-                    Calls++;OnModel?.Invoke();return Task.FromResult<object>(new {text="{\"assessment\":\"Interaction warrants a bounded experiment\",\"proposedChange\":\"Try a small playable slice\",\"evidenceNeeded\":\"Observed sessions against the exact build\"}"});
+                    Calls++;OnModel?.Invoke();return Task.FromResult<object>(new {text=Reply});
                 });
             var self=new AgentCoordinationParticipant(Guid.NewGuid(),Guid.NewGuid(),"Specialist","Expert");
             request=new(Guid.NewGuid(),1,1,"Scoped advice","Assess a question",[],self,manager,false,
