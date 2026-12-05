@@ -85,6 +85,7 @@ internal static class TechnicalReviewJson
         "blockingFindings" or "additionalFindings" => FindingLimit,
         "observations" or "questions" => NoteLimit,
         "evidenceOffsets" => OffsetLimit,
+        "blockingFindingNumbers" => FindingLimit,
         _ => null
     };
     private static void AddBounds(JsonObject schema, string name)

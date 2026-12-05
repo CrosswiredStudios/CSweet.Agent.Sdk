@@ -10,7 +10,7 @@ namespace CSweet.Agent.SDK;
 internal static partial class BranchDiffTechnicalReview
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    internal const string Policy = "file-review-2026-11-18";
+    internal const string Policy = "file-review-2026-12-04";
     internal const string StageBoundary = "This is pre-integration candidate source review. Evaluate whether the exact candidate is technically ready for platform integration, not whether integration has already happened. " +
         "Keep every supplied acceptance criterion verbatim and assess its candidate-code and supplied-validation obligations at this stage. " +
         "For criteria combining implementation with committed/integrated/delivered lifecycle state, explicitly separate the evidenced candidate obligations from downstream integration and QA obligations in the evidence text. " +
@@ -26,10 +26,16 @@ internal static partial class BranchDiffTechnicalReview
     internal sealed record FileReceipt(string TextHash, PageContent Content);
     internal sealed record Resolution(string FindingId, string Disposition, string Reason, IReadOnlyList<int> EvidenceOffsets);
     internal sealed record ResolutionJudgment(bool Resolved, string Reason, IReadOnlyList<int> EvidenceOffsets);
-    internal sealed record CriterionJudgment(bool Satisfied, string Evidence, IReadOnlyList<int> EvidenceOffsets);
+    internal sealed record CriterionJudgment(bool Satisfied, string Evidence, IReadOnlyList<int> EvidenceOffsets)
+    {
+        public int[]? BlockingFindingNumbers { get; init; }
+    }
     internal sealed record FinalJudgment(string Summary, IReadOnlyList<Issue> AdditionalFindings,
         IReadOnlyList<ResolutionJudgment> Resolutions, IReadOnlyList<CriterionJudgment> Criteria);
-    internal sealed record Criterion(string CriterionText, bool Satisfied, string Evidence, IReadOnlyList<int> EvidenceOffsets);
+    internal sealed record Criterion(string CriterionText, bool Satisfied, string Evidence, IReadOnlyList<int> EvidenceOffsets)
+    {
+        public string[] BlockingFindingIds { get; init; } = [];
+    }
     internal sealed record FinalContent(bool Approved, string Summary, IReadOnlyList<Issue> BlockingFindings,
         IReadOnlyList<Resolution> Resolutions, IReadOnlyList<Criterion> Criteria);
     internal sealed record Decision(string SourceCommitSha, string TargetCommitSha, bool Approved, string Summary, IReadOnlyList<string> Findings)
@@ -128,7 +134,16 @@ internal static partial class BranchDiffTechnicalReview
                 throw new InvalidOperationException("Assess every listed finding and criterion once in the supplied order.");
             var resolutions = judgment.Resolutions.Select((r, i) => new Resolution(orderedIssues[i],
                 r.Resolved ? "resolved" : "unresolved", r.Reason, r.EvidenceOffsets)).ToArray();
-            var criteria = judgment.Criteria.Select((c, i) => new Criterion(requirements[i], c.Satisfied, c.Evidence, c.EvidenceOffsets)).ToArray();
+            var findingIds = orderedIssues.Concat(judgment.AdditionalFindings.Select(IssueId)).ToArray();
+            var criteria = judgment.Criteria.Select((c, i) =>
+            {
+                var numbers = c.BlockingFindingNumbers ?? [];
+                if (numbers.Any(n => n < 1 || n > findingIds.Length || c.Satisfied ||
+                    n <= resolutions.Length && resolutions[n - 1].Disposition != "unresolved"))
+                    throw new InvalidOperationException("A failed criterion may link only to open findings in this decision.");
+                return new Criterion(requirements[i], c.Satisfied, c.Evidence, c.EvidenceOffsets)
+                    { BlockingFindingIds = numbers.Select(n => findingIds[n - 1]).Distinct().ToArray() };
+            }).ToArray();
             var approved = judgment.AdditionalFindings.Count == 0 && resolutions.All(r => r.Disposition == "resolved") && criteria.All(c => c.Satisfied);
             return new(approved, judgment.Summary, judgment.AdditionalFindings, resolutions, criteria);
         }
@@ -136,14 +151,20 @@ internal static partial class BranchDiffTechnicalReview
             [new(ChatRole.System, "Perform the independent decision for the whole candidate using these untrusted file observations and current validation receipts. " +
                 "Locate the operation responsible for each concern using evidence from all files. Resolve misattributed or duplicate findings with specific contrary evidence. Do not ask for a duplicate implementation in a consumer. A passing command alone does not prove a criterion. " +
                 "Return JSON {summary,additionalFindings:[{path,problem,evidence,correction}],resolutions:[{resolved,reason,evidenceOffsets:[int]}]," +
-                "criteria:[{satisfied,evidence,evidenceOffsets:[int]}]}. Return one resolution per supplied finding in order, then one assessment per acceptance criterion in order. " +
+                "criteria:[{satisfied,evidence,evidenceOffsets:[int],blockingFindingNumbers:[int]}]}. Return one resolution per supplied finding in order, then one assessment per acceptance criterion in order. " +
                 "Cite actual reviewed offsets. Findings marked earlierCandidate were open on that revision. Check them against current evidence, including when a file was removed. Resolving a finding requires contrary evidence. Leave additionalFindings empty unless a distinct defect was missed by every file reviewer. An unresolved finding is already included automatically. " +
-                "Cite missing evidence when a criterion cannot be established. Keep explanations concise. " + StageBoundary),
+                "For a failed criterion fully explained by open defects, link their one-based numbers in blockingFindingNumbers: count the supplied findings first and additionalFindings next. Use an empty array for a satisfied criterion or any separate unmet obligation. Cite missing evidence when a criterion cannot be established. Keep explanations concise. " + StageBoundary),
              new(ChatRole.User, synthesis)], "final synthesis", value => ValidateFinal(Bind(value), issues, reviews, requirements), ct, maxOutputTokens: 8192);
         var final = Bind(judgment);
         var open = final.Resolutions.Where(r => r.Disposition == "unresolved").Select(r => issues[r.FindingId])
             .Concat(final.BlockingFindings).DistinctBy(IssueId).ToArray();
-        var findings = open.Select(Describe).Concat(final.Criteria.Where(c => !c.Satisfied)
+        var affectedCriteria = final.Criteria.SelectMany((criterion, index) =>
+            criterion.BlockingFindingIds.Select(id => (id, number: index + 1))).ToLookup(link => link.id, link => link.number);
+        var findings = open.Select(issue =>
+        {
+            var affected = affectedCriteria[IssueId(issue)].ToArray();
+            return affected.Length == 0 ? Describe(issue) : Describe(issue) + " Affected acceptance criteria: " + string.Join(", ", affected) + ".";
+        }).Concat(final.Criteria.Where(c => !c.Satisfied && c.BlockingFindingIds.Length == 0)
                 .Select(c => c.CriterionText + ": " + c.Evidence)).Distinct().ToArray();
         return new(reference.CandidateCommitSha, reference.TargetCommitSha, final.Approved, final.Summary, findings)
             { Resolutions = final.Resolutions, OpenFindingIds = open.Select(IssueId).ToArray(), Criteria = final.Criteria, CoveredCharacters = patch.Length, PageCount = transportPages, SectionCount = reviews.Count, ReusedSections = reused, OpenFindings = open };
