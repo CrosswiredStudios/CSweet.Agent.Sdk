@@ -21,7 +21,7 @@ public sealed class BranchDiffTechnicalReviewTests
         var criteria = input.GetProperty("reference").GetProperty("planning");
         var names = criteria.TryGetProperty("acceptanceCriteria", out var entries) ? entries.EnumerateArray().Select(x => x.GetString()!).ToArray() : [];
         return Serialize(new BranchDiffTechnicalReview.FinalJudgment("Complete independent review", [],
-            issues.Select(i => new BranchDiffTechnicalReview.ResolutionJudgment(resolve, "Source evidence checked against the relevant implementation", [0])).ToArray(),
+            issues.Select(i => new BranchDiffTechnicalReview.ResolutionJudgment(resolve ? "resolved" : "unresolved", "Source evidence checked against the relevant implementation", [0])).ToArray(),
             names.Select(c => new BranchDiffTechnicalReview.CriterionJudgment(true, "Observed source and published build evidence", [0])).ToArray()));
     }
 
@@ -142,6 +142,21 @@ public sealed class BranchDiffTechnicalReviewTests
         var result = await BranchDiffTechnicalReview.ExecuteAsync(Reference() with { ChangedFiles=["dist/game.js"] }, new { },
             (_,_) => throw new Exception("No read"),client,default);
         Assert.False(result.Approved); Assert.Contains(".gitignore",Assert.Single(result.Findings));
+    }
+
+    [Fact]
+    public async Task AnAdvisoryCannotSuppressASeparateSupportedDefect()
+    {
+        var reference = Reference();
+        var client = new Client((messages, input) => input.TryGetProperty("page", out _) ? Serialize(Page(true)) :
+            Serialize(new BranchDiffTechnicalReview.FinalJudgment("One defect requires repair.",
+                [new("server.js", "Startup throws", "The entrypoint unconditionally throws.", "Remove the throw.")],
+                [new("advisory", "The proposed malformed input is outside this ticket's supported inputs.", [0])], [])));
+        var result = await BranchDiffTechnicalReview.ExecuteAsync(reference, new { }, (r, _) => Task.FromResult(Read(reference, r, 3)), client, default);
+        Assert.False(result.Approved);
+        Assert.Contains("Startup throws", Assert.Single(result.Findings));
+        Assert.Contains("Malformed URLs", Assert.Single(result.Advisories));
+        Assert.Single(result.OpenFindingIds);
     }
 
     internal sealed class Client(Func<IReadOnlyList<ChatMessage>,JsonElement,string> response) : IChatClient

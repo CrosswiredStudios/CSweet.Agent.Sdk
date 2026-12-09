@@ -56,7 +56,7 @@ public sealed class DeliveryReviewStageBoundaryTests
             Assert.Contains("independent QA and final acceptance remain mandatory downstream gates", policy);
             var findings = input.GetProperty("findings").EnumerateArray().ToArray();
             return JsonSerializer.Serialize(new BranchDiffTechnicalReview.FinalJudgment("Candidate obligations reviewed; platform integration and QA remain downstream.", [],
-                findings.Select(x => new BranchDiffTechnicalReview.ResolutionJudgment(false, "Actual candidate defect remains", [0])).ToArray(),
+                findings.Select(x => new BranchDiffTechnicalReview.ResolutionJudgment("unresolved", "Actual candidate defect remains", [0])).ToArray(),
                 [new(approved, approved ? "Exact candidate pin and lockfile with supplied focused validation; integration and QA are pending downstream." : "Required candidate evidence is unsatisfied.", [0])]), Json);
         });
         var result = await DeliveryTaskTechnicalReview.ExecuteAsync(assignment, runtime.CreateContext(), client, default);

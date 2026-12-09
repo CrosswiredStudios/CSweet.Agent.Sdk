@@ -117,6 +117,12 @@ public static class DeliveryTaskTechnicalReview
         // accepted report in Output; this explicitly marked preview is presentation only.
         const string suffix = "… [Full review summary is retained in output.summary.]";
         var summary = result.Summary.Length <= 4096 ? result.Summary : result.Summary[..(4096 - suffix.Length)] + suffix;
+        if (result.VerificationRequest is { } verification)
+            return new(assignment.StageExecutionId, assignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
+                $"Independent reviewer needs verification for criterion {verification.CriterionNumber}: {verification.Check}",
+                JsonSerializer.SerializeToElement(result, Json),
+                [new("commit", "Candidate to verify", result.SourceCommitSha), new("target-commit", "Reviewed target", result.TargetCommitSha)],
+                [verification.Reason]);
         return new(assignment.StageExecutionId, assignment.AttemptId,
             WorkExecutionDispositions.Completed, result.Approved ? "approved" : "rejected", summary,
             JsonSerializer.SerializeToElement(result, Json),
