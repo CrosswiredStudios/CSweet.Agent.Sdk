@@ -96,7 +96,7 @@ reviewed revision.
 
 ## Testing SDK deliveries in a standalone checkout
 
-Reference `CSweet.Agent.Testing` 5.52.1 from the test project. Create an `AgentTestRuntime`, register the platform capabilities the scenario expects, and pass it with a real agent instance to `AgentTestHost`. Use `DeliverEventAsync` for work notifications or `DeliverCoordinationTurnAsync` for a turn with a known session revision. The host routes through the same dispatcher as the worker, including personal-work claiming, retry resolution and result submission. Inspect the requests accepted by your fixtures. Supply the same event ID to test redelivery. To simulate restart, construct a new agent and host over the retained fixture state.
+Reference `CSweet.Agent.Testing` 5.52.2 from the test project. Create an `AgentTestRuntime`, register the platform capabilities the scenario expects, and pass it with a real agent instance to `AgentTestHost`. Use `DeliverEventAsync` for work notifications or `DeliverCoordinationTurnAsync` for a turn with a known session revision. The host routes through the same dispatcher as the worker, including personal-work claiming, retry resolution and result submission. Inspect the requests accepted by your fixtures. Supply the same event ID to test redelivery. To simulate restart, construct a new agent and host over the retained fixture state.
 
 For stateful scenarios, construct `new OperatingStateFixture(runtime)` before creating the host. Use `fixture.Seed("pitch", new { stage = "review" }, revision: 7)` for a payload or `fixture.Seed(checkpoint)` to preserve the metadata in an `AgentOperatingStateResponse`. The SDK client reads missing keys as null and submits updates against the expected revision. A retry of the same mutation returns its original result even after a newer write. Reusing its key with different content raises a conflict. Read the final value through `context.Platform.ReadOperatingStateAsync<T>("pitch")`.
 
@@ -106,7 +106,7 @@ A missing capability fails the delivery even if a callback recovers from the den
 
 ## Evaluating agent behavior
 
-`CSweet.Agent.Testing` 5.52.1 builds on Microsoft Agent Framework evaluation. Keep deterministic state assertions first, and use these tools for what only a call record or a model can judge.
+`CSweet.Agent.Testing` 5.52.2 builds on Microsoft Agent Framework evaluation. Keep deterministic state assertions first, and use these tools for what only a call record or a model can judge.
 
 **Record what the agent tried.** `AgentTestRuntime.Calls` lists every capability call in order, with its arguments and either the fixture's result or the error raised. Calls to unregistered capabilities and failing fixtures are included.
 

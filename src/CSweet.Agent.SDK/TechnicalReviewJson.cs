@@ -83,7 +83,7 @@ internal static class TechnicalReviewJson
     private static int? ArrayBound(string name) => name switch
     {
         "blockingFindings" or "additionalFindings" => FindingLimit,
-        "observations" or "questions" => NoteLimit,
+        "observations" or "questions" or "advisories" => NoteLimit,
         "evidenceOffsets" => OffsetLimit,
         "blockingFindingNumbers" => FindingLimit,
         _ => null
@@ -97,8 +97,8 @@ internal static class TechnicalReviewJson
         }
         if (ArrayBound(name) is { } count) schema["maxItems"] = count;
         if (name == "evidenceOffsets") { schema["minItems"] = 1; schema["uniqueItems"] = true; }
-        if (name == "disposition") schema["enum"] = new JsonArray("resolved", "unresolved");
-        if (name is "observations" or "questions" && schema["items"] is JsonObject item)
+        if (name == "disposition") schema["enum"] = new JsonArray("resolved", "advisory", "unresolved");
+        if (name is "observations" or "questions" or "advisories" && schema["items"] is JsonObject item)
         {
             item["minLength"] = 1;
             item["maxLength"] = TextCharacters;
@@ -127,7 +127,7 @@ internal static class TechnicalReviewJson
                     if (ArrayBound(property.Name) is { } count && property.Value.ValueKind == JsonValueKind.Array)
                     {
                         if (property.Value.GetArrayLength() > count) errors.Add($"{child}: count {property.Value.GetArrayLength()}; maximum {count}.");
-                        if (property.Name is "observations" or "questions")
+                        if (property.Name is "observations" or "questions" or "advisories")
                         {
                             var index = 0;
                             foreach (var item in property.Value.EnumerateArray()) Text(item, $"{child}[{index++}]", TextCharacters);
