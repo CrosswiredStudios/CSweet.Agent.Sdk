@@ -183,7 +183,7 @@ Every agent manifest declares a `rolePolicy`. `declaredRoleKeys` contains the st
 
 `specializationKeys` contains strengths such as `game-development`, `distributed-systems`, or `realtime-3d`. A staffing preference ranks matching specializations higher without excluding other agents in the same core role. A work item may separately declare a genuinely required specialization; that explicit requirement remains an eligibility gate.
 
-`RoleTaxonomy.CoreRoleKey` treats the domain labels `game-engineer` and `game-quality-assurance` as the `software-developer` and `software-qa` core roles. A candidate declaring either label in a family can fill that family's work when its required capabilities and any explicit required specializations match. The job title and preferred specializations preserve the game-specific intent.
+`RoleTaxonomy.CoreRoleKey` treats the domain labels `game-engineer`, `game-quality-assurance` and `game-artist` as the `software-developer`, `software-qa` and `artist` core roles. A candidate declaring either label in a family can fill that family's work when its required capabilities and any explicit required specializations match. The job title and preferred specializations preserve the game-specific intent.
 
 ```json
 "rolePolicy": {

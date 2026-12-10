@@ -17,6 +17,7 @@ public static partial class RoleTaxonomy
     {
         "game-engineer" => "software-developer",
         "game-quality-assurance" => "software-qa",
+        "game-artist" => "artist",
         _ => roleKey
     };
 

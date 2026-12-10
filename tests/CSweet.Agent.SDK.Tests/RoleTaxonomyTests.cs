@@ -29,6 +29,11 @@ public sealed class RoleTaxonomyTests
     [InlineData("software-developer", "game-engineer", true)]
     [InlineData("game-quality-assurance", "software-qa", true)]
     [InlineData("game-engineer", "software-architect", false)]
+    [InlineData("game-artist", "artist", true)]
+    [InlineData("artist", "game-artist", true)]
+    [InlineData("game-artist", "technical-artist", false)]
+    [InlineData("game-artist", "game-art-director", false)]
+    [InlineData("artist", "software-developer", false)]
     public void DomainRoleMatchesItsCoreFamilyOnly(string required, string declared, bool expected)
     {
         Assert.Equal(expected, RoleTaxonomy.SatisfiesRole([declared], required));
