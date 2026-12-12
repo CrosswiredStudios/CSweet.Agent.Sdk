@@ -10,7 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="../CSweet.Agent.SDK/CSweet.Agent.SDK.csproj" />
     <PackageReference Include="Microsoft.Agents.AI" Version="1.28.0" />
-    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
     <None Include="../../docs/testing-and-release.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
 </Project>
