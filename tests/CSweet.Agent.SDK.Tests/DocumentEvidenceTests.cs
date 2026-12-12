@@ -77,6 +77,52 @@ public sealed class DocumentEvidenceTests
         Assert.Single(runtime.Calls, c => c.Capability == WorkDeliveryCapabilities.Evidence);
     }
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Work_input_document_author_replays_the_same_request_after_restart(bool wait)
+    {
+        var assignment = JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with
+        {
+            Scope = WorkExecutionScopes.Task, SprintId = Guid.NewGuid(), SprintExecutionId = Guid.NewGuid(), PolicyRevisionId = Guid.NewGuid(), StageKey = "development",
+            BoardId = Guid.NewGuid(), ItemId = Guid.NewGuid(), StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
+            PriorOutcomes = [], Item = JsonSerializer.SerializeToElement(new {}), Input = JsonSerializer.SerializeToElement(new {}),
+            Evidence = []
+        };
+        var source = JsonSerializer.Deserialize<WorkItem>("{}")! with { Id = Guid.NewGuid(), Title = "Customer brief",
+            SprintId = assignment.SprintId, ExecutionMode = WorkItemExecutionModes.Executable, Status = "Pending" };
+        var runtime = new AgentTestRuntime().RegisterCapability<JsonElement, JsonElement>(WorkItemCapabilities.Read, (_, _) => Task.FromResult(
+            JsonSerializer.SerializeToElement(JsonSerializer.Deserialize<WorkBoardDetail>("{}")! with { Items = [
+                source with { Id = assignment.ItemId.Value }, source with { Id = Guid.NewGuid(), SprintId = Guid.NewGuid() }, source
+            ] }, JsonSerializerOptions.Web)));
+        _ = new OperatingStateFixture(runtime);
+        var calls = 0;
+        const string need = "Which market should the brief cover?";
+        runtime.RegisterCapability<JsonElement, object>(PlatformCapabilities.LlmChatStream, (request, _) =>
+        {
+            object Call(string name, object arguments) => new { contents = new[] { new { kind = "function_call", callId = $"invoke-{calls}", name, arguments } } };
+            calls++;
+            if (calls == 1 && wait) return Task.FromResult(Call("find_work_inputs", new {}));
+            if (calls == 2 && wait)
+            {
+                Assert.Contains("Customer brief", request.ToString());
+                return Task.FromResult(Call("wait_for_work_input", new { choice = 1, need }));
+            }
+            if (calls == 1) return Task.FromResult(Call("request_work_input", new { question = need }));
+            return Task.FromResult<object>(new { text = "Waiting" });
+        });
+        for (var delivery = 0; delivery < 2; delivery++)
+        {
+            var host = new AgentTestHost(new EvidenceAuthor(), runtime);
+            var result = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+            Assert.True(result.Succeeded, result.Error);
+            var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
+            Assert.Equal(assignment.AttemptId, outcome.AttemptId);
+            Assert.Equal(new WorkInputRequest(wait ? source.Id : null, wait, need), outcome.Output.Deserialize<WorkInputRequest>(JsonSerializerOptions.Web));
+        }
+        Assert.Equal(wait ? 3 : 2, calls);
+    }
+
     private sealed class EvidenceAuthor : CSweetAgentBase
     {
         public override string AgentId => "com.example.evidence-author";
@@ -89,7 +135,7 @@ public sealed class DocumentEvidenceTests
             using var client = context.CreateChatClient(new AgentLlmSelection(Guid.NewGuid(), "fixture"));
             var draft = await DocumentWork.AuthorAsync(assignment, new([], [], []), [], context, client,
                 "Compare the dependency's published evidence to the assigned source file.", null, ct);
-            return AgentWorkResult.Success(draft);
+            return draft.PendingInput?.Yield(assignment) ?? AgentWorkResult.Success(draft);
         }
     }
 

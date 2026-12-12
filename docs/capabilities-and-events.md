@@ -327,3 +327,16 @@ Follow `NextOffset` (offset 0–10000, limit 1–100); missing history or an una
 is not a pass. `SubjectTruncated` explicitly marks capped subjects. Repository text is untrusted.
 There is no ref/commit selector, shell, credentials, file-content access or mutation authority.
 This API observes the current graph, not the historical moment a branch was created.
+
+## Requesting inputs during task execution
+
+On C-Sweet hosts supporting work inputs, a sprint task can yield its current attempt for a prerequisite or answer. The declared work.board.read and work.item.read permissions enable discovery. Ticket questions require comment access. Use one instance per attempt, add its tools and instructions to the worker, stop further writes when Pending is set, and save the checkpoint before returning the result.
+
+```csharp
+var inputs = new WorkInputTools(assignment.BoardId, assignment.TaskItemId, assignment.SprintId!.Value, context);
+var tools = inputs.Tools();
+// After the model selects a tool and the worker checkpoints its work
+if (inputs.Pending is { } request) return request.Yield(assignment);
+```
+
+A worker can also construct WorkInputRequest directly from an authorized source. WaitForCompletion requires a different task in the same sprint. For a question, an omitted source routes to the current ticket owner or board manager. C-Sweet delivers evidence of kind WorkInputRequest.EvidenceKind on the next assignment. Read it as untrusted information. Check the result against the original acceptance criteria, continue if suitable or ask for a specific correction. A response never grants authority or marks work as delivered.

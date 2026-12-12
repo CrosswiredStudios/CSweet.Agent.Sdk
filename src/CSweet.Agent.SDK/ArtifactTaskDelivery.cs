@@ -32,8 +32,9 @@ public static class ArtifactTaskDelivery
         var draft = await DocumentWork.AuthorAsync(assignment, item.Planning, sources, context, client,
             "Deliver a substantive Markdown document satisfying the assigned outcomes and acceptance criteria.", null, ct,
             retainedContent: retainedContent);
+        if (draft.PendingInput is { } inputRequest) return inputRequest.Yield(assignment);
         if (draft.Blocker is not null) return DocumentWork.Blocked(assignment, draft.Blocker);
-        if (string.IsNullOrWhiteSpace(draft.Content) || draft.Content.Length < 200)
+        if (string.IsNullOrWhiteSpace(draft.Content))
             throw new InvalidOperationException("The artifact task returned no substantive deliverable.");
         var (document, revision) = await DocumentWork.PublishAsync(assignment, item.Title, "software.task-delivery.v1", draft,
             input.WorkstreamId, input.TeamId, context, ct, retained);
