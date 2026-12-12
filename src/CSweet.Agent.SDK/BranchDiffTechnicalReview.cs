@@ -87,8 +87,6 @@ internal static partial class BranchDiffTechnicalReview
         var spec = planning as WorkItemPlanningSpecification;
         var scope = new { Requirements = spec?.Requirements, AcceptanceCriteria = spec?.AcceptanceCriteria ?? [], Constraints = spec?.Constraints, Verifications = spec?.Verifications };
         var metadata = new { Planning = scope, reference.ImplementationEvidence, DeclaredVerification = verification.Note };
-        if (JsonSerializer.Serialize(metadata, PromptJson).Length > SynthesisBudget)
-            throw new InvalidOperationException("Current ticket requirements and validation receipts exceed the final review input budget.");
         var (patch, transportPages) = await TechnicalReviewPatch.ReadAsync(reference, read, ct);
         var reviews = new List<SectionReview>();
         var notes = new List<EvidenceNote>();
@@ -108,7 +106,7 @@ internal static partial class BranchDiffTechnicalReview
                     "Use short factual sentences; keep arrays empty when there is nothing material to add. This is pre-integration source inspection; integration and QA follow independently."),
                  new(ChatRole.User, JsonSerializer.Serialize(new { Scope = scope,
                      Page = new { section.File, Offset = section.FileOffset, section.Hunk, section.Text } }, PromptJson))],
-                $"file {section.File} offset {section.FileOffset}", ValidatePage, ct, maxOutputTokens: 2048);
+                $"file {section.File} offset {section.FileOffset}", ValidatePage, ct);
             ValidatePage(content);
             if (retained is not null) reused++;
             if (retained is null && save is not null) await save(section, new(hash, content), ct);
@@ -133,10 +131,18 @@ internal static partial class BranchDiffTechnicalReview
             EarlierCandidate = prior?.OpenFindings.Contains(i.Value) == true ? prior.SourceCommitSha : null }).ToArray();
         string Synthesis(object pages) => JsonSerializer.Serialize(new { Reference = metadata, Pages = pages, Findings = findingsWithEvidence }, PromptJson);
         var synthesis = Synthesis(notes);
-        if (synthesis.Length > SynthesisBudget)
-            synthesis = Synthesis(await CompactEvidenceAsync(notes, scope, SynthesisBudget - Synthesis(Array.Empty<object>()).Length + 2, client, ct));
-        if (synthesis.Length > SynthesisBudget)
-            throw new InvalidOperationException("Technical review could not fit all current requirements, validation receipts and findings in the final evidence budget. File evidence is retained; no product decision was made.");
+        // Aim for a compact prompt, but leave capacity decisions to the configured model.
+        // Never discard receipts or findings to hit an approximate character target.
+        if (synthesis.Length > SynthesisTarget)
+        {
+            var fixedSize = Synthesis(Array.Empty<object>()).Length - 2;
+            var target = Math.Max(NoteBatchTarget, SynthesisTarget - fixedSize);
+            if (synthesis.Length - fixedSize > target)
+            {
+                var condensed = Synthesis(await CompactEvidenceAsync(notes, scope, target, client, ct));
+                if (condensed.Length < synthesis.Length) synthesis = condensed;
+            }
+        }
         var orderedIssues = issues.Keys.ToArray();
         FinalContent Bind(FinalJudgment judgment)
         {
@@ -171,7 +177,7 @@ internal static partial class BranchDiffTechnicalReview
                 "criteria:[{satisfied,evidence,evidenceOffsets:[int],blockingFindingNumbers:[int]}]}. Return one resolution per supplied finding in order, then one assessment per acceptance criterion in order. " +
                 "Cite actual reviewed offsets. Findings marked earlierCandidate were open on that revision. Check them against current evidence, including when a file was removed. Resolving a finding requires contrary evidence. Leave additionalFindings empty unless a distinct defect was missed by every file reviewer. An unresolved finding is already included automatically. " +
                 "For a failed criterion fully explained by open defects, link their one-based numbers in blockingFindingNumbers: count the supplied findings first and additionalFindings next. Use an empty array for a satisfied criterion or any separate unmet obligation. Cite missing evidence when a criterion cannot be established. Keep explanations concise. " + StageBoundary),
-             new(ChatRole.User, synthesis)], "final synthesis", value => ValidateFinal(Bind(value), issues, reviews, requirements), ct, maxOutputTokens: 8192);
+             new(ChatRole.User, synthesis)], "final synthesis", value => ValidateFinal(Bind(value), issues, reviews, requirements), ct);
         var final = Bind(judgment);
         var open = final.Resolutions.Where(r => r.Disposition == "unresolved").Select(r => issues[r.FindingId])
             .Concat(final.BlockingFindings).DistinctBy(IssueId).ToArray();
@@ -248,10 +254,11 @@ internal static partial class BranchDiffTechnicalReview
         var errors = new List<string>();
         if (!result.Resolutions.Select(r => r.FindingId).Order().SequenceEqual(issues.Keys.Order()))
             errors.Add("$.resolutions: resolve each supplied finding exactly once; no missing, duplicate or invented IDs.");
+        var reviewedOffsets = pages.Select(p => p.Offset).ToHashSet();
         void Evidence(string path, IReadOnlyList<int> offsets)
         {
-            if (offsets.Count is < 1 or > TechnicalReviewJson.OffsetLimit || offsets.Distinct().Count() != offsets.Count || offsets.Any(o => !pages.Any(p => p.Offset == o)))
-                errors.Add($"{path}.evidenceOffsets: cite 1–{TechnicalReviewJson.OffsetLimit} distinct reviewed page offsets.");
+            if (offsets.Count == 0 || offsets.Count > reviewedOffsets.Count || offsets.Distinct().Count() != offsets.Count || offsets.Any(o => !reviewedOffsets.Contains(o)))
+                errors.Add($"{path}.evidenceOffsets: cite at least one reviewed page offset, with no duplicates.");
         }
         for (var i = 0; i < result.Resolutions.Count; i++)
         {

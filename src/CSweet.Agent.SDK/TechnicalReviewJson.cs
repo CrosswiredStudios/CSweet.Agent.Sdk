@@ -13,7 +13,6 @@ internal static class TechnicalReviewJson
     internal const int PathCharacters = 2048;
     internal const int FindingLimit = 16;
     internal const int NoteLimit = 16;
-    internal const int OffsetLimit = 512;
     internal const int CorrectionLimit = 3;
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -24,7 +23,7 @@ internal static class TechnicalReviewJson
     static TechnicalReviewJson() => Json.MakeReadOnly(populateMissingResolver: true);
     internal static async Task<T> ReadAsync<T>(IChatClient client, List<ChatMessage> messages,
         string operation, Action<T> validate, CancellationToken ct,
-        string reviewKind = "technical review", int maxOutputTokens = 32768)
+        string reviewKind = "technical review")
     {
         var schema = Json.GetJsonSchemaAsNode(typeof(T), new JsonSchemaExporterOptions
         {
@@ -38,8 +37,7 @@ internal static class TechnicalReviewJson
         // Every review requires a nonnull object below. Reflection-exported reference
         // roots otherwise allow null, which structured-output providers reject.
         schema["type"] = "object";
-        var options = new ChatOptions { MaxOutputTokens = maxOutputTokens,
-            ResponseFormat = ChatResponseFormat.ForJsonSchema(JsonSerializer.SerializeToElement(schema), "technical_review") };
+        var options = new ChatOptions { ResponseFormat = ChatResponseFormat.ForJsonSchema(JsonSerializer.SerializeToElement(schema), "technical_review") };
         var originalMessages = messages.ToArray();
         for (var attempt = 0; attempt <= CorrectionLimit; attempt++)
         {
@@ -84,7 +82,6 @@ internal static class TechnicalReviewJson
     {
         "blockingFindings" or "additionalFindings" => FindingLimit,
         "observations" or "questions" or "advisories" => NoteLimit,
-        "evidenceOffsets" => OffsetLimit,
         "blockingFindingNumbers" => FindingLimit,
         _ => null
     };

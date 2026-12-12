@@ -127,9 +127,8 @@ public sealed class BranchDiffTechnicalReviewTests
             {
                 batches++;
                 Assert.NotEmpty(notes.EnumerateArray());
-                // Reproduce an expanding batch, followed by a bounded correction.
-                if (messages.Count == 2) return Serialize(new { evidence = new string('x', 1501) });
-                return Serialize(new { evidence = new string('s', 1500) });
+                Assert.Equal(2, messages.Count);
+                return Serialize(new { evidence = new string('x', 1501) });
             }
             if (!input.TryGetProperty("page", out _))
             {
@@ -142,6 +141,51 @@ public sealed class BranchDiffTechnicalReviewTests
         });
         var result = await BranchDiffTechnicalReview.ExecuteAsync(reference, new { }, (read, _) => Task.FromResult(Read(reference, read, 480000)), client, default);
         Assert.True(result.Approved); Assert.True(batches > 1); Assert.Equal(40, result.PageCount); Assert.Equal(480000,result.CoveredCharacters); Assert.Empty(result.Findings);
+    }
+
+    [Fact]
+    public async Task ShortTransportPagesAndCitationsCanExceed512WithoutLosingCoverage()
+    {
+        const int count = 513;
+        var text = string.Concat(Enumerable.Range(0, count).Select(i => $"diff --git a/{i} b/{i}\n+x\n"));
+        var reference = Reference() with { PatchDigest = BranchDiffTechnicalReview.Hash(text) };
+        var offsets = TechnicalReviewPatch.Sections(text).Select(s => s.Offset).ToArray();
+        Assert.Equal(count, offsets.Length);
+        var client = new Client((messages, input) => input.TryGetProperty("page", out _) ? Serialize(Page()) :
+            input.TryGetProperty("notes", out _) ? Serialize(new { evidence = "Checked" }) :
+            Serialize(new BranchDiffTechnicalReview.FinalJudgment("Checked", [], [], [new(true, "All files", offsets)])));
+        var result = await BranchDiffTechnicalReview.ExecuteAsync(reference,
+            new WorkItemPlanningSpecification(["Review"], ["All files"], []), (read, _) =>
+            {
+                var next = Math.Min(text.Length, read.Offset + 20);
+                return Task.FromResult(reference with { DiffPage = new(reference.PatchDigest!, read.Offset,
+                    text.Length, text[read.Offset..next], next == text.Length ? null : next) });
+            }, client, default);
+        Assert.True(result.PageCount > 512);
+        Assert.Equal(text.Length, result.CoveredCharacters);
+        Assert.Equal(offsets, Assert.Single(result.Criteria).EvidenceOffsets);
+    }
+
+    [Fact]
+    public async Task LargeReceiptsAndNonShrinkingNotesKeepOriginalEvidenceAndBlocker()
+    {
+        var receipt = new string('r', 97000);
+        var reference = Reference(120000) with { ImplementationEvidence = [new("test", true, 0, receipt)] };
+        var client = new Client((messages, input) =>
+        {
+            Assert.Equal(2, messages.Count);
+            if (input.TryGetProperty("page", out _)) return Serialize(Page(true) with { Summary = new string('s', 12500) });
+            if (input.TryGetProperty("notes", out _)) return Serialize(new { evidence = new string('v', 14000) });
+            Assert.Contains(receipt, input.GetRawText());
+            Assert.Equal(10, input.GetProperty("pages").GetArrayLength());
+            Assert.Equal(12500, input.GetProperty("pages")[0].GetProperty("summary").GetString()!.Length);
+            return Final(input, resolve: false);
+        });
+        var result = await BranchDiffTechnicalReview.ExecuteAsync(reference, null,
+            (read, _) => Task.FromResult(Read(reference, read, 120000)), client, default);
+        Assert.False(result.Approved);
+        Assert.Contains(Defect.Problem, Assert.Single(result.Findings));
+        Assert.Equal(21, client.Calls);
     }
 
     [Fact]
@@ -174,7 +218,7 @@ public sealed class BranchDiffTechnicalReviewTests
         public List<ChatResponseFormat?> Formats { get; } = [];
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,ChatOptions? options=null,CancellationToken cancellationToken=default)
         {
-            Calls++; Formats.Add(options?.ResponseFormat); var list=messages.ToArray();
+            Calls++; Assert.Null(options?.MaxOutputTokens); Formats.Add(options?.ResponseFormat); var list=messages.ToArray();
             using var input=JsonDocument.Parse(list[1].Text);
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,response(list,input.RootElement))) { FinishReason=ChatFinishReason.Stop });
         }

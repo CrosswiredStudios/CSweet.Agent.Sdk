@@ -38,7 +38,7 @@ public sealed class TechnicalReviewRecoveryTests
         Assert.Equal("object", schema.GetProperty("type").GetString());
         Assert.Equal(16000, schema.GetProperty("properties").GetProperty("summary").GetProperty("maxLength").GetInt32());
         Assert.Contains("\"maxItems\":16", schema.GetRawText());
-        Assert.Equal(32768, client.Options[0].MaxOutputTokens);
+        Assert.Null(client.Options[0].MaxOutputTokens);
     }
 
     private sealed record NullableReviewNote(string? Note);

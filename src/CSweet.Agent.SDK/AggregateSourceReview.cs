@@ -72,7 +72,7 @@ internal static class AggregateSourceReview
                      new(ChatRole.User,JsonSerializer.Serialize(new {candidateDigest=assignment.Candidate!.Digest,planning,candidateFiles=files,
                          parts=groups[index].Select(p=>new {p.Key,p.Path,p.Sha256,p.Bytes,p.Offset,p.Content})},Json))],
                     $"aggregate source {index+1}/{groups.Count}",value=>Validate(value,groups[index]),ct,
-                    reviewKind:"aggregate source inspection",maxOutputTokens:128000);
+                    reviewKind:"aggregate source inspection");
                 await authorize(ct);
                 var checkpoint=new Checkpoint(identity,index,report);
                 var stored=await context.Platform.WriteOperatingStateAsync(new WriteAgentOperatingStateRequest<Checkpoint>(

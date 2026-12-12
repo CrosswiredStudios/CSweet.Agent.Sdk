@@ -60,7 +60,7 @@ public static class ArtifactDeliveryReview
         };
         var judgment = await AgentModelJson.ReadAsync(reviewing, messages,
             new AgentModelJsonRequest<ReviewJudgment>("exact artifact revision review") {
-                Options = new ChatOptions { MaxOutputTokens = 16000, Tools = (await research.ToolsAsync(ct)).ToList() }, CorrectionLimit = 1,
+                Options = new ChatOptions { Tools = (await research.ToolsAsync(ct)).ToList() }, CorrectionLimit = 1,
                 Normalize = value => value.Criteria is not null && value.Criteria.Count == item.Planning.AcceptanceCriteria.Count &&
                     value.Criteria.All(c => c is not null && !string.IsNullOrWhiteSpace(c.Evidence)) &&
                     !string.IsNullOrWhiteSpace(value.Summary) && value.Findings is not null && value.Findings.All(f => !string.IsNullOrWhiteSpace(f)) &&

@@ -96,7 +96,7 @@ public sealed class AggregateReviewChunksTests
         public object? GetService(Type type, object? key = null) => null;
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
-            cancellationToken.ThrowIfCancellationRequested(); Assert.NotNull(options!.ResponseFormat); Assert.Equal(128000,options.MaxOutputTokens);
+            cancellationToken.ThrowIfCancellationRequested(); Assert.NotNull(options!.ResponseFormat); Assert.Null(options.MaxOutputTokens);
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,respond(++Calls,messages.ToArray()))));
         }
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
