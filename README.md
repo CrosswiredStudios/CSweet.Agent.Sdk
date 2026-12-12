@@ -16,7 +16,7 @@ The result contains `"message": "Hello, C-Sweet!"`. The [handler](https://github
 
 ## Create your own agent
 
-Install the template from the SDK checkout, then generate a standalone project. The template pins `CSweet.Agent.SDK` 5.54.1 and creates the executable, tests, and root `csweet-plugin.json` for import.
+Install the template from the SDK checkout, then generate a standalone project. The template pins `CSweet.Agent.SDK` 5.55.0 and creates the executable, tests, and root `csweet-plugin.json` for import.
 
 ```powershell
 dotnet new install ./templates/CSweet.Agent.Template
@@ -28,7 +28,7 @@ cd ../ResearchAgent
 dotnet test
 ```
 
-Implement the capability in the generated agent class and describe its input and output in the manifest. To add the SDK to an existing .NET 10 project, run `dotnet add package CSweet.Agent.SDK --version 5.54.1` in its project directory. Follow the [authoring guide](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/blob/main/docs/creating-an-agent.md) for host registration, callbacks, and import.
+Implement the capability in the generated agent class and describe its input and output in the manifest. To add the SDK to an existing .NET 10 project, run `dotnet add package CSweet.Agent.SDK --version 5.55.0` in its project directory. Follow the [authoring guide](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/blob/main/docs/creating-an-agent.md) for host registration, callbacks, and import.
 
 ## Working with the platform
 

@@ -297,6 +297,7 @@ remain durable while the body disappears from reads.
 - `WorkItemCapabilities.Create` â€” `work.item.create`
 - `WorkItemCapabilities.ReadTypes` â€” `work.item.types.read.v1`
 - `WorkItemCapabilities.RevisePlanning` â€” `work.item.planning.revise.v1`
+- `WorkItemCapabilities.PlanningChangeSet` â€” `work.item.planning.change-set.v1`
 - `WorkItemCapabilities.DecideApproval` â€” `work.item.approval.decide.v1`
 - `WorkItemCapabilities.FinalizeDelivery` â€” `work.item.delivery.finalize`
 - `WorkItemCapabilities.Comment` â€” `work.item.comment`

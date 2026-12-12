@@ -326,6 +326,7 @@ public static class CapabilityNames
         public const string ItemComplete = WorkManagementCapabilityNames.ItemComplete;
         public const string ItemCancel = WorkManagementCapabilityNames.ItemCancel;
         public const string ItemReopen = WorkManagementCapabilityNames.ItemReopen;
+        public const string PlanningChangeSetV1 = WorkManagementCapabilityNames.PlanningChangeSetV1;
         public const string ItemTransfer = WorkManagementCapabilityNames.ItemTransfer;
         public const string ItemQualitySubmit = WorkManagementCapabilityNames.ItemQualitySubmit;
         public const string SprintRead = WorkManagementCapabilityNames.SprintRead;
@@ -580,6 +581,8 @@ public static class CapabilityCatalog
                 CapabilityNames.WorkManagement.ItemEstimate,
                 CapabilityNames.WorkManagement.ItemMove,
                 CapabilityNames.WorkManagement.ItemTransfer,
+                CapabilityNames.WorkManagement.ItemCancel,
+                CapabilityNames.WorkManagement.PlanningChangeSetV1,
                 CapabilityNames.WorkManagement.SprintRead,
                 CapabilityNames.WorkManagement.SprintCreate,
                 CapabilityNames.WorkManagement.SprintManageScope,
@@ -738,6 +741,7 @@ public static class WorkItemCapabilities
     public const string Complete = CapabilityNames.WorkManagement.ItemComplete;
     public const string Cancel = CapabilityNames.WorkManagement.ItemCancel;
     public const string Reopen = CapabilityNames.WorkManagement.ItemReopen;
+    public const string PlanningChangeSet = CapabilityNames.WorkManagement.PlanningChangeSetV1;
     public const string Transfer = CapabilityNames.WorkManagement.ItemTransfer;
     public const string QualitySubmit = CapabilityNames.WorkManagement.ItemQualitySubmit;
 }

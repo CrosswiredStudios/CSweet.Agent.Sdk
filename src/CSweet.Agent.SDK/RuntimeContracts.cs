@@ -60,6 +60,12 @@ public sealed record AgentWorkResult(
         bool retryable = false) =>
         new(false, Error: error, FailureCode: failureCode, Retryable: retryable);
 
+    /// <summary>Release an assigned execution lease until its own media job reaches a terminal state.</summary>
+    public static AgentWorkResult WaitForMedia(Guid jobId) =>
+        jobId == Guid.Empty ? throw new ArgumentException("An accepted media job is required.", nameof(jobId)) :
+        new(false, JsonSerializer.SerializeToElement(new MediaJobWait(jobId), SerializerOptions),
+            "Waiting for media generation.", "runtime.media.wait", false);
+
     /// <summary>Yield this exact work operation after checkpointing; this is not a task failure.</summary>
     public static AgentWorkResult ResourceHandoff(WorkloadResourceRequest request) =>
         new(false, JsonSerializer.SerializeToElement(request, SerializerOptions),

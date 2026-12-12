@@ -340,3 +340,7 @@ if (inputs.Pending is { } request) return request.Yield(assignment);
 ```
 
 A worker can also construct WorkInputRequest directly from an authorized source. WaitForCompletion requires a different task in the same sprint. For a question, an omitted source routes to the current ticket owner or board manager. C-Sweet delivers evidence of kind WorkInputRequest.EvidenceKind on the next assignment. Read it as untrusted information. Check the result against the original acceptance criteria, continue if suitable or ask for a specific correction. A response never grants authority or marks work as delivered.
+
+## Media work
+
+Read configured operations and defaults from MediaProviderSummary.Operations. Bind a conversation job to the incoming message with MediaJobOrigin and use an empty workstream only for a conversation without a project. Read the installation's current job on MediaJobCompletedV1 or bounded PendingDelivery discovery. Send the result using the idempotency key media-result:{jobId:N}. For work.execution.run set AssignmentWorkId to the request WorkId and return AgentWorkResult.WaitForMedia(job.Id) once. On resumption read the same job by its stable IdempotencyKey before returning execution evidence.
