@@ -18,8 +18,10 @@ internal static class TechnicalReviewPatch
     {
         var patch = new StringBuilder();
         int? total = null;
-        for (var number = 0; number < 512; number++)
+        // Each accepted page advances by at least one character towards a fixed total.
+        for (var number = 0; ; number++)
         {
+            ct.ThrowIfCancellationRequested();
             var offset = patch.Length;
             var current = await read(new(reference.PublicationId, reference.CandidateCommitSha,
                 reference.TargetCommitSha!, reference.PatchDigest!, offset), ct);
@@ -27,7 +29,7 @@ internal static class TechnicalReviewPatch
             if (current.PublicationId != reference.PublicationId || current.CandidateCommitSha != reference.CandidateCommitSha ||
                 current.TargetCommitSha != reference.TargetCommitSha || current.PatchDigest != reference.PatchDigest ||
                 page.PatchDigest != reference.PatchDigest || page.Offset != offset || page.Text.Length is < 1 or > 12000 ||
-                page.TotalCharacters < offset + page.Text.Length || total.HasValue && total != page.TotalCharacters ||
+                page.TotalCharacters < (long)offset + page.Text.Length || total.HasValue && total != page.TotalCharacters ||
                 page.NextOffset != (offset + page.Text.Length < page.TotalCharacters ? offset + page.Text.Length : (int?)null))
                 throw new InvalidOperationException("Review diff coverage is incomplete, overlapping or bound to a changed candidate.");
             total ??= page.TotalCharacters;
@@ -38,7 +40,6 @@ internal static class TechnicalReviewPatch
                 throw new InvalidOperationException("The complete review patch differs from its published SHA-256 digest.");
             return (text, number + 1);
         }
-        throw new InvalidOperationException("Technical review exceeds the platform limit of 512 diff pages.");
     }
 
     internal static IEnumerable<ReviewSection> Sections(string patch)

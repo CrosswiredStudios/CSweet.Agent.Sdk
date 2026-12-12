@@ -30,7 +30,7 @@ public static class DocumentWork
             return "Recorded an owned work-resolution request. The execution outcome will identify the accountable manager; this is not a decision answer or an approval. Do not schedule a calendar substitute or claim completion.";
         }, "request_work_resolution", "Use only when a material evidence, access or authority dependency prevents completion after permitted evidence acquisition. Explain the focused question and missing evidence. The platform retains a blocked outcome for the accountable manager."));
         var settings = options?.Clone() ?? new ChatOptions();
-        settings.Tools = tools; settings.MaxOutputTokens = Math.Min(settings.MaxOutputTokens ?? 12000, 16000);
+        settings.Tools = tools;
         using var invoking = new FunctionInvokingChatClient(client) { MaximumIterationsPerRequest = 12 };
         var response = await invoking.GetResponseAsync([
             new(ChatRole.System, roleInstructions + "\n" + """

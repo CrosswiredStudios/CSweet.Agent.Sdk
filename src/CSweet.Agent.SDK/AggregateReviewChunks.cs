@@ -45,7 +45,7 @@ internal static class AggregateReviewChunks
                         "Assess requirements relevant to these criteria; a separate whole-candidate consistency check follows. Return JSON only."),
                      new(ChatRole.User, JsonSerializer.Serialize(new { candidateDigest = digest, acceptanceCriteria = selected, reference }, Json))],
                     $"aggregate criteria chunk {index + 1}/{count}", value => DeliveryScopeReview.Validate(value, digest, selected), ct,
-                    reviewKind: "aggregate criteria assessment", maxOutputTokens: 128000);
+                    reviewKind: "aggregate criteria assessment");
                 await authorize(ct);
                 await save(new(identity, index, report), ct);
             }
@@ -66,7 +66,7 @@ internal static class AggregateReviewChunks
             "aggregate cross-candidate consistency", value => {
                 if (string.IsNullOrWhiteSpace(value.Summary) || value.Findings is null || value.Findings.Any(string.IsNullOrWhiteSpace))
                     throw new InvalidOperationException("Consistency review requires a summary and actionable nonblank findings or [].");
-            }, ct, reviewKind: "aggregate consistency review", maxOutputTokens: 128000);
+            }, ct, reviewKind: "aggregate consistency review");
         await authorize(ct);
         var findings = reports.SelectMany(r => r.Findings).Concat(consistency.Findings).Distinct(StringComparer.Ordinal).ToArray();
         var result = new WorkDeliveryReviewResult(digest, reports.All(r => r.Approved) && findings.Length == 0,

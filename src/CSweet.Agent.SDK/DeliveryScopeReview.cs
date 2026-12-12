@@ -55,7 +55,7 @@ public static class DeliveryScopeReview
                         : $"Assessing acceptance criteria chunk {index + 1}/{count}" + (resumed ? " from an authorized checkpoint." : ".") }, token))
             : await TechnicalReviewJson.ReadAsync<WorkDeliveryReviewResult>(client, messages,
                 "exact aggregate candidate", value => Validate(value, assignment.Candidate.Digest, scope.Planning.AcceptanceCriteria), ct,
-                reviewKind: "aggregate review", maxOutputTokens: 128000);
+                reviewKind: "aggregate review");
         await Authorize(ct);
         // A bounded inspection sees part of the candidate; its defects are ruled on against the whole
         // candidate rather than appended as findings. Genuine ones block, dismissals keep their reason.

@@ -39,7 +39,7 @@ internal static class InspectionDefectAdjudication
                  verdict = new { verdict.Approved, verdict.Summary, verdict.Criteria, verdict.Findings },
                  inspectionDefects = items, reference }, Json))],
             "source inspection defect rulings", value => Validate(value, ids), ct,
-            reviewKind: "source inspection adjudication", maxOutputTokens: 128000);
+            reviewKind: "source inspection adjudication");
         return items.Select(i =>
         {
             var decision = response.Decisions.Single(d => d.Id == i.id);

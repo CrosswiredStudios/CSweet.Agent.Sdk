@@ -103,7 +103,7 @@ public sealed class AggregateSourceReviewTests
         public object? GetService(Type type, object? key = null) => null;
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
-            Assert.Equal(128000, options!.MaxOutputTokens);
+            Assert.Null(options!.MaxOutputTokens);
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, respond(++Calls, messages.ToArray()))));
         }
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
