@@ -1,5 +1,9 @@
 # Security Policy
 
+## Attachment extraction
+
+Agents using `AgentAttachmentRequest` must verify sender authority, the conversation and consent before invoking extraction. The SDK accepts one bounded attachment from the current message. Headquarters resolves and verifies the reference and supplies the content to the configured provider. The original can remain in conversation storage. Keep sensitive fields out of prompts, diagnostics and persisted proposals. Treat model output as untrusted and recheck consequential changes with the user.
+
 ## Reporting a vulnerability
 
 Please report suspected vulnerabilities privately to the repository maintainers. Do not include

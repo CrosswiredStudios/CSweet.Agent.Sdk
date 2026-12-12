@@ -1,5 +1,9 @@
 # Runtime maintainer guide
 
+## Attachment extraction
+
+`AgentAttachmentRequest.ExtractAsync<T>` builds a fresh tool-free request through `PlatformChatClient`. It uses the event's turn, conversation and profile with an opaque media reference. Keep the user prompt free of conversation history. Preserve broker validation of the message, media digest, content type and length. Exercise the contract with `AgentAttachmentRequestTests` and the host's attachment resolution tests.
+
 The runtime owns callback lifetimes, transport, work leases, and recovery. Use the [authoring guide](creating-an-agent.md) for the public callback API.
 
 ## Coordination artifact size
