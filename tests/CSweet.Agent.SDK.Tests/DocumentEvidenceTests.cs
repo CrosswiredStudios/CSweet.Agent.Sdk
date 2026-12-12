@@ -102,6 +102,12 @@ public sealed class DocumentEvidenceTests
         {
             object Call(string name, object arguments) => new { contents = new[] { new { kind = "function_call", callId = $"invoke-{calls}", name, arguments } } };
             calls++;
+            if (calls == 1)
+            {
+                // A live author chose the ambiguous older escalation instead of the resumable question.
+                Assert.DoesNotContain("request_work_resolution", request.GetProperty("tools").GetRawText());
+                Assert.Contains("request_work_input", request.GetProperty("tools").GetRawText());
+            }
             if (calls == 1 && wait) return Task.FromResult(Call("find_work_inputs", new {}));
             if (calls == 2 && wait)
             {
