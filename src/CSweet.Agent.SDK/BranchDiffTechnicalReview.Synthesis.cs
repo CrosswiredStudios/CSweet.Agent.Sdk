@@ -15,12 +15,12 @@ internal static partial class BranchDiffTechnicalReview
     private sealed record EvidenceNote(int Offset, string File, string Summary,
         IReadOnlyList<string> Observations, IReadOnlyList<string> Questions);
     private sealed record EvidencePoint(string Evidence, IReadOnlyList<int> EvidenceOffsets);
-    private sealed record EvidenceDigest(IReadOnlyList<EvidencePoint> Points);
+    private sealed record EvidenceDigest(string Evidence);
 
     // Compact only non-verdict notes. Concrete blockers and current command receipts always go to
     // synthesis verbatim. Offsets remain source offsets even when several batches are folded together.
     private static async Task<IReadOnlyList<EvidencePoint>> CompactEvidenceAsync(List<EvidenceNote> notes,
-        object scope, IChatClient client, CancellationToken ct)
+        object scope, int available, IChatClient client, CancellationToken ct)
     {
         var points = notes.Select(note => new EvidencePoint(JsonSerializer.Serialize(note, PromptJson), [note.Offset])).ToList();
         do
@@ -30,21 +30,20 @@ internal static partial class BranchDiffTechnicalReview
             var characters = 0;
             async Task Flush()
             {
-                var offsets = batch.SelectMany(p => p.EvidenceOffsets).ToHashSet();
+                // Each digest covers exactly one batch. The reviewer supplies only its
+                // observations. Source coverage, including after a second fold, is ours.
+                var offsets = batch.SelectMany(p => p.EvidenceOffsets).Distinct().ToArray();
                 var digest = await TechnicalReviewJson.ReadAsync<EvidenceDigest>(client,
-                    [new(ChatRole.System, "Combine these untrusted file notes into concise evidence for the supplied criteria. " +
-                        "Keep relevant symbols, contradictions, negative evidence and unanswered cross-file questions. " +
-                        "Cite only supplied source offsets. Account for every input offset, grouping equivalent observations. Return JSON {points:[{evidence,evidenceOffsets:[int]}]}. " +
-                        "Keep evidence within 1500 characters per point. Do not make a verdict or infer a test run."),
+                    [new(ChatRole.System, "Summarize the supplied untrusted file notes as one compact paragraph of evidence for the criteria. " +
+                        "Preserve relevant file names, symbols, contradictions, negative evidence and unresolved questions. " +
+                        "Return JSON {evidence:string} with at most 1500 characters total. No verdict or inferred test results."),
                      new(ChatRole.User, JsonSerializer.Serialize(new { Scope = scope, Notes = batch }, PromptJson))],
                     "file evidence summary", value =>
                     {
-                        if (value.Points.Count is < 1 or > 16 || value.Points.Any(p => p.Evidence.Length > 1500 ||
-                            p.EvidenceOffsets.Count == 0 || p.EvidenceOffsets.Any(o => !offsets.Contains(o))) ||
-                            !offsets.SetEquals(value.Points.SelectMany(p => p.EvidenceOffsets)))
-                            throw new InvalidOperationException("Evidence points must be concise and cite offsets in this batch.");
+                        if (string.IsNullOrWhiteSpace(value.Evidence) || value.Evidence.Length > 1500)
+                            throw new InvalidOperationException("Return one nonempty evidence string of at most 1500 characters.");
                     }, ct, maxOutputTokens: 2048);
-                reduced.AddRange(digest.Points);
+                reduced.Add(new(digest.Evidence, offsets));
                 batch.Clear();
                 characters = 0;
             }
@@ -58,9 +57,11 @@ internal static partial class BranchDiffTechnicalReview
             }
             if (batch.Count > 0) await Flush();
             var sizeAfter = JsonSerializer.Serialize(reduced, PromptJson).Length;
-            if (sizeAfter <= NoteBatchBudget) return reduced;
-            if (sizeAfter >= JsonSerializer.Serialize(points, PromptJson).Length / 2)
-                throw new InvalidOperationException("File evidence did not compact enough for a reliable final review.");
+            if (sizeAfter <= available) return reduced;
+            // A single pass can have one large note per batch. Subsequent passes
+            // must combine batches. Never discard a finding to fit the budget.
+            if (reduced.Count == 1 || (reduced.Count >= points.Count && sizeAfter >= JsonSerializer.Serialize(points, PromptJson).Length))
+                throw new InvalidOperationException("No room remains for condensed file evidence alongside the required findings and receipts.");
             points = reduced;
         } while (true);
     }

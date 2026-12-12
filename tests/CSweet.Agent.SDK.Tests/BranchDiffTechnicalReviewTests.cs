@@ -126,9 +126,18 @@ public sealed class BranchDiffTechnicalReviewTests
             if (input.TryGetProperty("notes", out var notes))
             {
                 batches++;
-                return Serialize(new { points = new[] { new { evidence = "Observed source behavior", evidenceOffsets = notes.EnumerateArray().SelectMany(n => n.GetProperty("evidenceOffsets").EnumerateArray().Select(o => o.GetInt32())) } } });
+                Assert.NotEmpty(notes.EnumerateArray());
+                // Reproduce an expanding batch, followed by a bounded correction.
+                if (messages.Count == 2) return Serialize(new { evidence = new string('x', 1501) });
+                return Serialize(new { evidence = new string('s', 1500) });
             }
-            if (!input.TryGetProperty("page", out _)) return Final(input);
+            if (!input.TryGetProperty("page", out _))
+            {
+                var offsets = input.GetProperty("pages").EnumerateArray().SelectMany(p =>
+                    p.GetProperty("evidenceOffsets").EnumerateArray().Select(o => o.GetInt32())).ToArray();
+                Assert.Equal(Enumerable.Range(0, 40).Select(i => i * 12000), offsets);
+                return Final(input);
+            }
             return Serialize(new BranchDiffTechnicalReview.PageContent(new string('s',3500), [], [new string('o',200), new string('p',200)], [new string('q',200),new string('r',200)]));
         });
         var result = await BranchDiffTechnicalReview.ExecuteAsync(reference, new { }, (read, _) => Task.FromResult(Read(reference, read, 480000)), client, default);

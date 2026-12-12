@@ -134,7 +134,7 @@ internal static partial class BranchDiffTechnicalReview
         string Synthesis(object pages) => JsonSerializer.Serialize(new { Reference = metadata, Pages = pages, Findings = findingsWithEvidence }, PromptJson);
         var synthesis = Synthesis(notes);
         if (synthesis.Length > SynthesisBudget)
-            synthesis = Synthesis(await CompactEvidenceAsync(notes, scope, client, ct));
+            synthesis = Synthesis(await CompactEvidenceAsync(notes, scope, SynthesisBudget - Synthesis(Array.Empty<object>()).Length + 2, client, ct));
         if (synthesis.Length > SynthesisBudget)
             throw new InvalidOperationException("Technical review could not fit all current requirements, validation receipts and findings in the final evidence budget. File evidence is retained; no product decision was made.");
         var orderedIssues = issues.Keys.ToArray();
