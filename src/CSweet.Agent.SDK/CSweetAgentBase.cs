@@ -154,6 +154,14 @@ public abstract partial class CSweetAgentBase : ICSweetAgent
             return UpdateConfiguration(request);
         }
 
+        if (request.Capability == ProjectPipelineCapabilities.Assess)
+        {
+            var assessment = DeserializePayload<AssessProjectPipeline>(request.Payload);
+            if (assessment is null || assessment.AssessmentId == Guid.Empty)
+                return AgentWorkResult.Failure("A current pipeline assessment is required.");
+            return await context.Platform.Pipelines.AssessAsync(assessment, cancellationToken);
+        }
+
         if (request.Capability == WorkManagementCapabilityNames.ExecutionRun || request.Capability == DeliveryBuildReadiness.ExecutionCapability || request.Capability == DeliveryComputeTest.ExecutionCapability)
         {
             var assignment = DeserializePayload<WorkExecutionAssignment>(request.Payload);

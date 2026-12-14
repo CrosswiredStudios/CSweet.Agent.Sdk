@@ -7,6 +7,28 @@ namespace CSweet.Agent.SDK.Tests;
 
 public sealed class ProjectPipelineClientTests
 {
+    [Fact]
+    public async Task DevelopmentReportsHealthyRevisionAndLagWithoutSubstitutingTheFailedRun()
+    {
+        var project = Guid.NewGuid();
+        var repo = Guid.NewGuid();
+        var build = Guid.NewGuid();
+        var context = new AgentTestRuntime().RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(
+            ProjectPipelineCapabilities.Read, (read, _) =>
+            {
+                Assert.Equal(project, read.WorkstreamId);
+                return Task.FromResult(new ProjectPipelineSnapshot(project, [],
+                    [new(Guid.NewGuid(), repo, "pending-sha", "Task", "Failed", null, null, DateTimeOffset.UtcNow)],
+                    new(repo, build, "healthy-sha", "healthy-hash", 2, "/demo"), null, null, 0));
+            }).CreateContext();
+        var status = await context.Platform.Pipelines.DescribeDevelopmentAsync(project, default);
+        Assert.Contains(build.ToString(), status);
+        Assert.Contains("healthy-sha", status);
+        Assert.Contains("pending-sha", status);
+        Assert.Contains("Failed", status);
+        Assert.Contains("does not represent", status);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

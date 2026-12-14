@@ -199,6 +199,8 @@ public static class HierarchicalProjectDelivery
         if (tasks.Length == 0) throw new InvalidOperationException("Plan at least one executable task within a story and epic before activating delivery.");
         foreach (var task in tasks)
         {
+            if (WorkItemVerifications.VerificationGap(task.Planning) is string gap)
+                throw new InvalidOperationException($"Review verification for {task.Title}. {gap}");
             var story = board.Items.SingleOrDefault(x => x.Id == task.ParentItemId && x.Kind == "Story" && x.ExecutionMode == WorkItemExecutionModes.Container);
             if (task.Planning is null || task.Planning.AcceptanceCriteria.Count == 0 || story is null ||
                 !board.Items.Any(x => x.Id == story.ParentItemId && x.Kind == "Epic" && x.ExecutionMode == WorkItemExecutionModes.Container))
