@@ -69,6 +69,9 @@ public static class PlatformCapabilities
     public const string ArtifactPackageSubmit = CapabilityNames.Platform.ArtifactPackageSubmit;
     public const string ArtifactPackageDecide = CapabilityNames.Platform.ArtifactPackageDecide;
     public const string ToolchainCatalogRead = CapabilityNames.Platform.ToolchainCatalogRead;
+    public const string PipelineRead = CapabilityNames.Platform.PipelineRead;
+    public const string PipelinePropose = CapabilityNames.Platform.PipelinePropose;
+    public const string PipelineQaArtifact = CapabilityNames.Platform.PipelineQaArtifact;
     public const string BuildRequest = CapabilityNames.Platform.BuildRequest;
     public const string BuildRead = CapabilityNames.Platform.BuildRead;
     public const string BuildClaim = CapabilityNames.Platform.BuildClaim;

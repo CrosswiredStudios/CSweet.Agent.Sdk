@@ -8,6 +8,7 @@ namespace CSweet.Agent.SDK;
 /// <summary>Typed, grant-governed access to authoritative C-Sweet platform services.</summary>
 public sealed class PlatformCapabilityClient
 {
+    public ProjectPipelineClient Pipelines => new(this);
     public PlatformWorkIssueClient Issues => new(this);
     public Task<WorkRecoveryFacts> ReadWorkRecoveryAsync(ReadWorkRecoveryRequest request, CancellationToken ct = default) =>
         InvokeAsync<ReadWorkRecoveryRequest, WorkRecoveryFacts>(WorkRecoveryCapabilities.Read, request, ct);

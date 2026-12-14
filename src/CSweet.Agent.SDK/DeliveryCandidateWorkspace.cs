@@ -7,12 +7,47 @@ namespace CSweet.Agent.SDK;
 /// <summary>Materializes only broker-authorized immutable snapshots in an isolated local review directory.</summary>
 public sealed class DeliveryCandidateWorkspace : IAsyncDisposable
 {
+    private string? _siteRoot;
     private readonly Dictionary<string, string> _sourceHashes = new(StringComparer.Ordinal);
     public string Path { get; }
+    /// <summary>Original broker-verified site archive. Browser runners must test these bytes, including on resume.</summary>
+    public ReadOnlyMemory<byte> DeploymentPackage { get; private init; }
     private DeliveryCandidateWorkspace(string path) => Path = path;
+    public static async Task<DeliveryCandidateWorkspace> OpenDeploymentAsync(WorkExecutionAssignment assignment,
+        AgentRuntimeContext context, CancellationToken ct)
+    {
+        var data = await context.Platform.Pipelines.DownloadAsync(assignment, ct);
+        var workspace = new DeliveryCandidateWorkspace(Directory.CreateTempSubdirectory("csweet-qa-").FullName) { DeploymentPackage = data };
+        try
+        {
+            var root = System.IO.Path.Combine(workspace.Path, "repositories",
+                assignment.QualityDeployment!.Deployment.RepositoryId.ToString("N"), "site");
+            workspace._siteRoot = root;
+            using var zip = new ZipArchive(new MemoryStream(data, false), ZipArchiveMode.Read);
+            if (zip.Entries.Count is 0 or > 4096 || zip.Entries.Sum(e => e.Length) > 67108864)
+                throw new InvalidDataException("QA site exceeds the browser budget.");
+            foreach (var entry in zip.Entries)
+            {
+                if (entry.FullName.Contains('\\') || entry.FullName.Contains(':') ||
+                    entry.FullName.Split('/').Any(s => s is "" or "." or ".."))
+                    throw new InvalidDataException("Unsafe QA site path.");
+                var file = System.IO.Path.Combine(root, entry.FullName);
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+                await using (var input = entry.Open())
+                await using (var output = File.Open(file, FileMode.CreateNew, FileAccess.Write))
+                    await input.CopyToAsync(output, ct);
+                workspace._sourceHashes.Add(file, Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(file, ct))));
+            }
+            if (!File.Exists(System.IO.Path.Combine(root, "index.html"))) throw new InvalidDataException("Missing QA site entry point.");
+            return workspace;
+        }
+        catch { await workspace.DisposeAsync(); throw; }
+    }
+
     public static async Task<DeliveryCandidateWorkspace> MaterializeAsync(WorkExecutionAssignment assignment,
         AgentRuntimeContext context, CancellationToken ct)
     {
+        if (assignment.QualityDeployment is not null) return await OpenDeploymentAsync(assignment, context, ct);
         if (assignment.DeliveryPlanId is not { } plan || assignment.Candidate is not { } candidate)
             throw new InvalidOperationException("An exact delivery candidate is required.");
         var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "csweet-delivery-reviews", assignment.AttemptId.ToString("N"), Guid.NewGuid().ToString("N"));
@@ -63,6 +98,21 @@ public sealed class DeliveryCandidateWorkspace : IAsyncDisposable
     }
     public async Task VerifySourceUnchangedAsync(CancellationToken ct)
     {
+        if (_siteRoot is { } site)
+        {
+            var pending = new Stack<string>();
+            pending.Push(site);
+            while (pending.TryPop(out var path))
+            {
+                var attributes = File.GetAttributes(path);
+                if (attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidOperationException("Links are forbidden in the QA site.");
+                if (attributes.HasFlag(FileAttributes.Directory))
+                {
+                    foreach (var entry in Directory.EnumerateFileSystemEntries(path)) pending.Push(entry);
+                }
+                else if (!_sourceHashes.ContainsKey(path)) throw new InvalidOperationException("QA added files to the tested site.");
+            }
+        }
         foreach (var source in _sourceHashes)
             if (!File.Exists(source.Key) || Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(source.Key, ct))) != source.Value)
                 throw new InvalidOperationException("The reviewer modified candidate source; no validation result may be accepted.");

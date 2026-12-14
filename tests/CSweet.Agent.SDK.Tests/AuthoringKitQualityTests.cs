@@ -8,7 +8,7 @@ namespace CSweet.Agent.SDK.Tests;
 public sealed partial class AuthoringKitQualityTests
 {
     [Theory]
-    [InlineData("releases/5.15.0.md", false)]
+    [InlineData("releases/5.16.0.md", false)]
     [InlineData("releases/999.0.0.md", false)]
     [InlineData("releases/999.0.0.zip", true)]
     public async Task ReleaseNotes_AreDiscoverableByGitWhileBuildArtifactsStayIgnored(string path, bool ignored)
@@ -89,7 +89,7 @@ public sealed partial class AuthoringKitQualityTests
     public void Version_IsSynchronizedAcrossAuthoringSurfaces()
     {
         var root = RepositoryRoot();
-        const string version = "5.56.0";
+        const string version = "5.57.1";
         var files = new[]
         {
             "src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj",
@@ -199,7 +199,7 @@ public sealed partial class AuthoringKitQualityTests
             "src",
             "CSweet.Agent.Template",
             "CSweet.Agent.Template.csproj"));
-        Assert.Contains("<PackageReference Include=\"CSweet.Agent.SDK\" Version=\"5.56.0\"", project);
+        Assert.Contains("<PackageReference Include=\"CSweet.Agent.SDK\" Version=\"5.57.1\"", project);
         Assert.DoesNotContain("<ProjectReference", project);
     }
 

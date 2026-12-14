@@ -582,3 +582,7 @@ The SDK helpers are optional. Third-party agents can use these public JSON contr
 change, then read current authorized facts; delivery order or duplicates are not permissions.
 Owner contribution decisions may supply code-bound `ReviewedIssues` references for the exact
 canonical versions inspected. A platform conflict requires a fresh owner judgment.
+
+## Project pipelines
+
+Use `platform.pipeline.read.v1` for assigned project status, `platform.pipeline.propose.v1` for reviewed build configuration and `platform.pipeline.qa-artifact.v1` for the current reviewer’s pinned site. Proposals require owner activation.
