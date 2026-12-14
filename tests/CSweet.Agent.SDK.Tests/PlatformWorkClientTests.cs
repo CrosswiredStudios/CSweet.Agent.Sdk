@@ -180,6 +180,7 @@ public sealed class PlatformWorkClientTests
             WorkSprintCapabilities.Read,
             WorkSprintCapabilities.ReadReports,
             WorkOrchestrationCapabilities.Start,
+            WorkOrchestrationCapabilities.ReplanV1,
             WorkOrchestrationCapabilities.ConfigureSoftwareTemplate,
             SourceControlCapabilities.TeamRepositoryOptions,
             WorkOrchestrationCapabilities.Execute
@@ -187,6 +188,8 @@ public sealed class PlatformWorkClientTests
 
         Assert.All(capabilities, capability =>
             Assert.True(CapabilityCatalog.IsKnown(capability)));
+        Assert.Equal("work.orchestration.replan.v1", WorkOrchestrationCapabilities.ReplanV1);
+        Assert.False(CapabilityCatalog.IsKnown("work.orchestration.replan"));
         Assert.False(CapabilityCatalog.IsKnown(WorkItemCapabilities.Complete));
     }
 

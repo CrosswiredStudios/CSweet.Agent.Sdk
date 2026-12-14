@@ -343,6 +343,7 @@ remain durable while the body disappears from reads.
 - `WorkOrchestrationCapabilities.Preflight` â€” `work.orchestration.preflight`
 - `WorkOrchestrationCapabilities.Start` â€” `work.orchestration.start`
 - `WorkOrchestrationCapabilities.Pause` â€” `work.orchestration.pause`
+- `WorkOrchestrationCapabilities.ReplanV1` — `work.orchestration.replan.v1`
 - `WorkOrchestrationCapabilities.Resume` â€” `work.orchestration.resume`
 - `WorkOrchestrationCapabilities.Cancel` â€” `work.orchestration.cancel`
 - `WorkOrchestrationCapabilities.Retry` â€” `work.orchestration.retry`

@@ -349,6 +349,7 @@ public static class CapabilityNames
         public const string OrchestrationStart = WorkManagementCapabilityNames.OrchestrationStart;
         public const string OrchestrationPause = WorkManagementCapabilityNames.OrchestrationPause;
         public const string OrchestrationResume = WorkManagementCapabilityNames.OrchestrationResume;
+        public const string OrchestrationReplanV1 = WorkManagementCapabilityNames.OrchestrationReplanV1;
         public const string OrchestrationCancel = WorkManagementCapabilityNames.OrchestrationCancel;
         public const string OrchestrationDecideApproval = WorkManagementCapabilityNames.OrchestrationDecideApproval;
         public const string OrchestrationRetry = WorkManagementCapabilityNames.OrchestrationRetry;
@@ -600,6 +601,7 @@ public static class CapabilityCatalog
                 CapabilityNames.WorkManagement.OrchestrationStart,
                 CapabilityNames.WorkManagement.OrchestrationPause,
                 CapabilityNames.WorkManagement.OrchestrationResume,
+                CapabilityNames.WorkManagement.OrchestrationReplanV1,
                 CapabilityNames.WorkManagement.OrchestrationCancel,
                 CapabilityNames.WorkManagement.OrchestrationRetry,
                 CapabilityNames.WorkManagement.OrchestrationDecideApproval,
@@ -794,6 +796,7 @@ public static class WorkOrchestrationCapabilities
     public const string Start = CapabilityNames.WorkManagement.OrchestrationStart;
     public const string Pause = CapabilityNames.WorkManagement.OrchestrationPause;
     public const string Resume = CapabilityNames.WorkManagement.OrchestrationResume;
+    public const string ReplanV1 = CapabilityNames.WorkManagement.OrchestrationReplanV1;
     public const string Cancel = CapabilityNames.WorkManagement.OrchestrationCancel;
     public const string Retry = CapabilityNames.WorkManagement.OrchestrationRetry;
     public const string DecideApproval = CapabilityNames.WorkManagement.OrchestrationDecideApproval;
