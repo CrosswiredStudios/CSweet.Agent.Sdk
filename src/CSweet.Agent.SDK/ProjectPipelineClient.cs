@@ -26,24 +26,20 @@ public sealed class ProjectPipelineClient(PlatformCapabilityClient platform)
             ready.RepositoryId != request.RepositoryId || ready.AssessmentId != request.AssessmentId)
             return AgentWorkResult.Success(new { status = "superseded" });
 
+        if (request.Selection is not { Build: { } build } selection)
+            return AgentWorkResult.Success(new { status = "needs-owner",
+                action = "Ask the team to select the build provider, recipe, target and output for this repository." });
+
         var eligible = await platform.ReadEligibleToolchainsAsync(new(RequiredOperations: ["build"]), ct);
-        var choices = (from adapter in eligible.DistinctBy(a => (a.Definition.Id, a.Eligibility.ProviderInstallationId))
-                       where adapter.Definition.PreviewModes.Contains("live-web")
-                       from recipe in adapter.Definition.Recipes
-                       where recipe.Key is "vite.static.v1" or "phaser.web-2d.v1" or "babylon.web-3d.v1"
-                       where request.BuildTerms.Contains(recipe.Key.Split('.')[0], StringComparer.OrdinalIgnoreCase) &&
-                             recipe.TargetKeys.Contains("web") && recipe.Operations.Contains("build")
-                       select new WorkDeliveryBuildSpecification(adapter.Definition.Id,
-                           adapter.Eligibility.ProviderInstallationId, recipe.Key, "web",
-                           System.Text.Json.JsonSerializer.SerializeToElement(new { }))).ToArray();
-        // Only use the framework-neutral fallback when there is no more specific match.
-        if (choices.Any(c => c.RecipeKey != "vite.static.v1"))
-            choices = choices.Where(c => c.RecipeKey != "vite.static.v1").ToArray();
-        if (choices.Length != 1)
-            return AgentWorkResult.Success(new { status = "needs-owner", action = choices.Length == 0
-                ? "Build owner must verify the repository toolchain, certify a matching recipe or propose a specific build."
-                : "Build owner must select a certified provider for this repository." });
-        var proposal = await ProposeAsync(new(request.WorkstreamId, request.RepositoryId, choices[0], "dist", 0)
+        if (!eligible.Any(adapter => adapter.Definition.Id == build.ToolchainDefinitionId &&
+            adapter.Eligibility.ProviderInstallationId == build.ProviderInstallationId &&
+            (selection.WebRoot == null || adapter.Definition.PreviewModes.Any(mode => mode is "live-web" or "web-static")) &&
+            adapter.Definition.Recipes.Any(recipe => recipe.Key == build.RecipeKey &&
+                recipe.TargetKeys.Contains(build.TargetKey) && recipe.Operations.Contains("build"))))
+            return AgentWorkResult.Success(new { status = "needs-owner",
+                action = "Review access and certification for the team's selected build. No substitute was selected." });
+
+        var proposal = await ProposeAsync(new(request.WorkstreamId, request.RepositoryId, build, selection.WebRoot, 0)
             { AssessmentId = request.AssessmentId }, ct);
         return AgentWorkResult.Success(proposal);
     }

@@ -7,6 +7,39 @@ namespace CSweet.Agent.SDK.Tests;
 
 public sealed class ProjectPipelineClientTests
 {
+    private sealed class Builder : CSweetAgentBase
+    {
+        public override string AgentId => "test.pipeline.builder";
+        public override string Version => "1.0.0";
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false, false, "needs-owner")]
+    [InlineData(true, false, "superseded")]
+    [InlineData(false, true, "needs-owner")]
+    public async Task PlanningTextNeverChoosesASubstitute(bool stale, bool unavailable, string status)
+    {
+        var project = Guid.NewGuid();
+        var repo = Guid.NewGuid();
+        var assessment = Guid.NewGuid();
+        var platform = new AgentTestRuntime()
+            .RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read,
+                (_, _) => Task.FromResult(new ProjectPipelineSnapshot(project, [], [], null, null, null, 0)
+                { Readiness = new(repo, "Assessing", "", null, stale ? Guid.NewGuid() : assessment) }))
+            .RegisterCapability<ReadToolchainCatalogV2Request, IReadOnlyList<EligibleToolchainAdapter>>(
+                DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2, (_, _) =>
+                    Task.FromResult<IReadOnlyList<EligibleToolchainAdapter>>([]));
+        var result = await new CSweet.Agent.Testing.AgentTestHost(new Builder(), platform)
+            .ExecuteCapabilityAsync(ProjectPipelineCapabilities.Assess, new AssessProjectPipeline(project, repo, assessment)
+            {
+                BuildTerms = ["vite", "phaser"],
+                Selection = unavailable ? new(new(Guid.NewGuid(), Guid.NewGuid(), "team.recipe", "custom",
+                    JsonSerializer.SerializeToElement(new { })), null) : null
+            });
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(status, result.Value!.Value.GetProperty("status").GetString());
+    }
+
     [Fact]
     public async Task DevelopmentReportsHealthyRevisionAndLagWithoutSubstitutingTheFailedRun()
     {
