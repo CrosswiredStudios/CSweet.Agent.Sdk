@@ -6,10 +6,12 @@ namespace CSweet.Agent.SDK.Tests;
 public sealed class IncrementDeliveryPlanningTests
 {
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task SuccessorIncrementTargetsSharedInternalBranchAndRetainsFinalReleaseAsSeparateBoundary(bool selectStories, bool documents)
+    public async Task SuccessorIncrementTargetsSharedInternalBranchAndRetainsFinalReleaseAsSeparateBoundary(bool selectStories, bool documents, bool validation = false)
     {
         var project = Guid.NewGuid(); var boardId = Guid.NewGuid(); var manager = Guid.NewGuid(); var repository = Guid.NewGuid();
         AgentTeammate Member(string role) => new(Guid.NewGuid().ToString(), role, "Agent", null, null, "Peer", "Online") {
@@ -59,6 +61,29 @@ public sealed class IncrementDeliveryPlanningTests
                 (r, _) => Task.FromResult(plans.Single(p => p.Id == r.PlanId) with { Status = "Active" }));
         Task<WorkDeliveryPlanResponse> PrepareStory(Guid id) => HierarchicalProjectDelivery.PrepareStoryIncrementAsync(project, boardId, manager, roster, repository,
             "main", new string('a', 64), false, [id], runtime.CreateContext(), default, completeFullyDefinedEpics: true, usePlannedReview: documents);
+        if (validation)
+        {
+            var priorEpic = previous.EpicItemIds.Single();
+            var releaseReview = JsonSerializer.Deserialize<WorkDeliveryExecutionResponse>("{}")! with {
+                Id = Guid.NewGuid(), BoardId = boardId, Scope = "Release", CurrentStageKey = "build-readiness",
+                Status = "WaitingForEvidence", Candidate = JsonSerializer.Deserialize<WorkDeliveryCandidate>("{}")! };
+            plans[0] = previous with {
+                ManagerOrganizationUserId = manager, WorkstreamId = project, Status = "Active",
+                Scopes = [new("Epic", priorEpic, boardId, 1, [], planning, []), new("Release", null, boardId, 1, [], planning, [])],
+                Executions = [releaseReview with { Id = Guid.NewGuid(), ItemId = priorEpic, Scope = "Epic", Status = "Completed" }, releaseReview]
+            };
+            Assert.True(HierarchicalProjectDelivery.IsValidatingRelease(plans[0], boardId));
+            Assert.False(HierarchicalProjectDelivery.IsValidatingRelease(plans[0] with { Status = "Paused" }, boardId));
+            Assert.False(HierarchicalProjectDelivery.IsValidatingRelease(plans[0] with {
+                Scopes = [plans[0].Scopes[0], plans[0].Scopes[1] with {
+                    TicketWorkflow = new(Guid.NewGuid(), []) { ProjectCompletionSource = JsonSerializer.Deserialize<WorkApprovedSource>("{}")! } }]
+            }, boardId));
+            items.Add(epic with { Id = priorEpic, Status = "Completed" });
+            items[2] = task with { Planning = planning with { DependencyItemIds = [priorEpic] } };
+            await Assert.ThrowsAsync<DeliveryStaffingException>(() => PrepareStory(story.Id));
+            Assert.Null(configured);
+            items[2] = task;
+        }
         var result = selectStories ? await PrepareStory(story.Id) : await HierarchicalProjectDelivery.PrepareIncrementAsync(project, boardId, manager, roster, repository,
             "main", new string('a', 64), false, [epic.Id], runtime.CreateContext(), default);
         Assert.Equal("Active", result.Status);
