@@ -11,13 +11,22 @@ public sealed class PlatformPersonalTodoClient
 
     internal PlatformPersonalTodoClient(IPlatformToolInvoker tools) => _tools = tools;
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, long> _planRevisions = new();
-    internal long ClaimedRevision(Guid itemId, long original) => Math.Max(original, _planRevisions.GetValueOrDefault(itemId, original));
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, long> _claimRevisions = new();
+    internal void BeginClaim(PersonalTodoItem item) => _claimRevisions[item.Id] = item.Revision;
+    internal long ClaimedRevision(Guid itemId, long original) => Math.Max(original, _claimRevisions.GetValueOrDefault(itemId, original));
+
+    // Advance only along our own accepted edits. A directory read or a concurrent writer
+    // must never allow this callback to finalize over someone else's newer revision.
+    internal void ObserveUpdate(Guid id, long expected, PersonalTodoItem updated)
+    {
+        if (updated.Id == id && updated.Status == PersonalTodoStatuses.Running && updated.Revision > expected)
+            _claimRevisions.TryUpdate(id, updated.Revision, expected);
+    }
 
     public async Task<PersonalWorkPlan> CreatePlanAsync(CreatePersonalWorkPlanRequest request, CancellationToken cancellationToken = default)
     {
         var plan = await InvokeAsync<CreatePersonalWorkPlanRequest, PersonalWorkPlan>(PersonalWorkPlanCapabilities.Create, request, cancellationToken);
-        _planRevisions[request.RootItemId] = plan.RootRevision;
+        _claimRevisions[request.RootItemId] = plan.RootRevision;
         return plan;
     }
 
@@ -46,10 +55,14 @@ public sealed class PlatformPersonalTodoClient
         InvokeAsync<ActivatePersonalTodoItemRequest, PersonalTodoItem>(
             PersonalTodoCapabilities.Activate, request, cancellationToken);
 
-    public Task<PersonalTodoItem> UpdateAsync(
-        UpdatePersonalTodoItemRequest request, CancellationToken cancellationToken = default) =>
-        InvokeAsync<UpdatePersonalTodoItemRequest, PersonalTodoItem>(
+    public async Task<PersonalTodoItem> UpdateAsync(
+        UpdatePersonalTodoItemRequest request, CancellationToken cancellationToken = default)
+    {
+        var updated = await InvokeAsync<UpdatePersonalTodoItemRequest, PersonalTodoItem>(
             PersonalTodoCapabilities.Update, request, cancellationToken);
+        ObserveUpdate(request.ItemId, request.ExpectedRevision, updated);
+        return updated;
+    }
 
     public Task<PersonalTodoItem> ArchiveAsync(
         ArchivePersonalTodoItemRequest request, CancellationToken cancellationToken = default) =>
