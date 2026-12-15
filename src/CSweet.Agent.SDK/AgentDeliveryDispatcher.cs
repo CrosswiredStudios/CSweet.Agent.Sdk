@@ -181,7 +181,7 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
                         .SelectMany(board => board.Items)
                         .Where(item => item.ArchivedAt is null && item.IsExecutable &&
                             string.Equals(item.Status, PersonalTodoStatuses.Ready, StringComparison.Ordinal))
-                        .OrderBy(item => item.Rank).ThenBy(item => item.CreatedAt)
+                        .OrderBy(policy.GetPersonalTodoClaimPriority).ThenBy(item => item.Rank).ThenBy(item => item.CreatedAt)
                         .ToArray();
                     claim = new PersonalTodoClaim(null);
                     foreach (var candidate in candidates)
@@ -200,6 +200,7 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
                 }
                 if (claim.Item is null)
                     return;
+                context.Platform.PersonalTodo.BeginClaim(claim.Item);
                 PersonalTodoResult result;
                 try
                 {
@@ -212,6 +213,13 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
                         result = await PersonalTodoRetry.ResolveAsync(context.Platform, claim.Item, failure, cancellationToken);
                 }
                 catch (WorkloadResourceHandoffException) { throw; }
+                catch (PlatformCapabilityException error) when (!cancellationToken.IsCancellationRequested &&
+                    error.Retryable != true && error.Code == PlatformCapabilityErrorCode.ValidationFailed)
+                {
+                    // A rejected command needs correction. Sleeping cannot change the contract.
+                    result = PersonalTodoResult.Blocked(
+                        $"Development is blocked: Correct the rejected {error.Capability} request. {PersonalTodoRetry.Describe(error)}");
+                }
                 catch (Exception error) when (error is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
                 {
                     // An unexpected failure is retried within a budget and keeps its real cause. Releasing and

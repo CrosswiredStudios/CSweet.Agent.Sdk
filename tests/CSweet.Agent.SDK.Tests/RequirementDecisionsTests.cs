@@ -85,9 +85,11 @@ public sealed class RequirementDecisionsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SelectedDirectionUsesDiscoveredToolsOnceAndStopsDispatchIfTheDecisionChanges(bool replaced)
+    [Trait("Category", "AgentHarness")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task SelectedDirectionUsesDiscoveredToolsOnceAndStopsDispatchIfTheDecisionChanges(bool replaced, bool overflow)
     {
         var data = JsonSerializer.SerializeToElement(new { contract = RequirementDecisions.Contract });
         var current = JsonSerializer.Deserialize<DecisionRecord>("{}")! with { Id = Guid.NewGuid(), WorkstreamId = Guid.NewGuid(),
@@ -115,6 +117,9 @@ public sealed class RequirementDecisionsTests
                     return Task.FromResult<object>(new { contents = new[] { new PlatformChatContent("function_call", CallId: "setup-call",
                         Name: "request_setup", Arguments: new Dictionary<string, JsonElement>()) }, finishReason = "tool_calls" });
                 }
+                if (overflow && modelCalls == 2)
+                    throw new PlatformCapabilityException(PlatformCapabilities.LlmChatStream, PlatformCapabilityErrorCode.Unknown,
+                        "The request exceeded the context window.", failureCode: "llm.context_length");
                 return Task.FromResult<object>(new { text = JsonSerializer.Serialize(new {
                     summary = replaced ? "Direction changed; no setup dispatched." : "Setup requested; verification remains outstanding.",
                     holdAffectedWork = replaced

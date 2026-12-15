@@ -408,7 +408,7 @@ public sealed class PlatformCapabilityClient
         var descriptors = await _tools.ListToolsAsync(cancellationToken);
         return descriptors
             .Where(descriptor => descriptor.ModelVisible)
-            .Select(descriptor => (AITool)new RemotePlatformFunction(_tools, descriptor))
+            .Select(descriptor => (AITool)new RemotePlatformFunction(_tools, descriptor, PersonalTodo))
             .ToList();
     }
 
@@ -436,14 +436,14 @@ public sealed class PlatformCapabilityClient
                         : matches.Count > 1
                             ? "The requested capability has duplicate approved bindings."
                             : "The requested capability is not model-visible.");
-            resolved.Add(new RemotePlatformFunction(_tools, matches[0]));
+            resolved.Add(new RemotePlatformFunction(_tools, matches[0], PersonalTodo));
         }
         return resolved;
     }
 
     private sealed class RemotePlatformFunction(
         IPlatformToolInvoker tools,
-        AgentToolDescriptor descriptor) : AIFunction
+        AgentToolDescriptor descriptor, PlatformPersonalTodoClient personalTodo) : AIFunction
     {
         public override string Name => descriptor.Name;
         public override string Description => descriptor.Description;
@@ -457,7 +457,14 @@ public sealed class PlatformCapabilityClient
             var payload = JsonSerializer.SerializeToElement(
                 arguments.ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal),
                 JsonOptions);
-            return await tools.InvokeAsync(descriptor.Capability, payload, cancellationToken);
+            var result = await tools.InvokeAsync(descriptor.Capability, payload, cancellationToken);
+            if (descriptor.Capability == PersonalTodoCapabilities.Update)
+            {
+                var request = payload.Deserialize<UpdatePersonalTodoItemRequest>(JsonOptions)!;
+                personalTodo.ObserveUpdate(request.ItemId, request.ExpectedRevision,
+                    PlatformCapabilityResult.Read<PersonalTodoItem>(descriptor.Capability, result, JsonOptions));
+            }
+            return result;
         }
     }
 }
