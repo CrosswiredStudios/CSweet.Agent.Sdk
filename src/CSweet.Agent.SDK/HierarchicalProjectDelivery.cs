@@ -10,6 +10,47 @@ public static class HierarchicalProjectDelivery
     /// <summary>The platform's limit on a delivery plan name (WorkDeliveryService.ConfigureTicketsAsync).</summary>
     internal const int MaxPlanNameLength = 160;
 
+    /// <summary>A release waiting for independent verification may coexist with work in a
+    /// different increment. This predicate never establishes acceptance or promotion.</summary>
+    public static bool IsValidatingRelease(WorkDeliveryPlanResponse plan, Guid boardId)
+    {
+        if (plan.Status != "Active" || plan.Executions is not { Count: > 1 } ||
+            plan.Scopes is not { Count: > 1 } || plan.Scopes.Any(s => s.BoardId != boardId ||
+                s.TicketWorkflow?.ProjectCompletionSource != null) ||
+            plan.Findings.Any(f => f.Status == "Open") || plan.Corrections.Any(c => c.Status != "Completed")) return false;
+        var releases = plan.Executions.Where(e => e.Scope == WorkExecutionScopes.Release).ToArray();
+        return releases is [{ Status: "WaitingForEvidence" or "Running", CurrentStageKey: "build-readiness" or "compute-test" or "quality",
+                   Candidate: not null }] &&
+            plan.Executions.All(e => e.BoardId == boardId && (e.Scope == WorkExecutionScopes.Release || e.Status == "Completed")) &&
+            plan.Scopes.All(s => plan.Executions.Count(e => e.Scope == s.Scope && e.ItemId == s.ItemId) == 1);
+    }
+
+    private static bool IndependentSelection(WorkDeliveryPlanResponse plan, IReadOnlyList<WorkItem> items,
+        IReadOnlySet<Guid>? selectedEpics, IReadOnlySet<Guid>? selectedStories)
+    {
+        var targets = items.Where(x => selectedStories?.Contains(x.Id) ?? selectedEpics?.Contains(x.Id) == true).ToArray();
+        if (targets.Length == 0) return false;
+        var selected = targets.Select(t => t.Id).ToHashSet();
+        foreach (var t in targets)
+            if (t.ParentItemId.HasValue) selected.Add(t.ParentItemId.Value);
+        if (plan.EpicItemIds.Any(selected.Contains)) return false;
+        // Include descendants and their transitive input dependencies. Missing references
+        // cannot establish independence. Never reuse an active release's workflow tickets.
+        for (int depth = 0; depth < 2; depth++)
+            selected.UnionWith(items.Where(i => i.ParentItemId is Guid parent && selected.Contains(parent)).Select(i => i.Id).ToArray());
+        var byId = items.ToDictionary(i => i.Id);
+        var queue = new Queue<Guid>(selected);
+        while (queue.TryDequeue(out var id))
+        {
+            if (!byId.TryGetValue(id, out var item)) return false;
+            foreach (var dep in item.Planning?.DependencyItemIds ?? [])
+                if (selected.Add(dep)) queue.Enqueue(dep);
+        }
+        return !plan.EpicItemIds.Any(selected.Contains) && !plan.Scopes.Any(s =>
+            s.ItemId is Guid id && selected.Contains(id) || s.ChildIds.Any(selected.Contains) ||
+            s.TicketWorkflow is { } workflow && selected.Contains(workflow.TicketId));
+    }
+
     /// <summary>
     /// Names an increment within the platform's limit. Agent-written epic titles can be long, and a
     /// name over the limit is rejected on every retry. The plan's epics are identified by
@@ -148,8 +189,12 @@ public static class HierarchicalProjectDelivery
         if (profileDigest.Length != 64 || profileDigest.Any(x => !Uri.IsHexDigit(x)))
             profileDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profileDigest)));
         var allPlans = await context.Platform.Work.ReadDeliveryPlansAsync(new(projectId), ct);
-        var existing = allPlans
-            .Where(x => x.Status is not ("Cancelled" or "Completed")).ToArray();
+        var pending = allPlans.Where(x => x.Status is not ("Cancelled" or "Completed")).ToArray();
+        WorkBoardDetail? selection = null;
+        if ((selectedEpics != null || selectedStories != null) && pending.Any(p => IsValidatingRelease(p, boardId)))
+            selection = await context.Platform.Work.ReadBoardAsync(boardId, ct);
+        var existing = pending.Where(p => selection is null || p.ManagerOrganizationUserId != managerId ||
+            !IsValidatingRelease(p, boardId) || !IndependentSelection(p, selection.Items, selectedEpics, selectedStories)).ToArray();
         if (existing.Length > 1) throw new InvalidOperationException("Select the existing release explicitly; project setup cannot choose between multiple delivery plans.");
         if (selectedStories is not null && existing.SingleOrDefault() is { } pinned &&
             (pinned.ManagerOrganizationUserId != managerId || pinned.Scopes.Any(s => s.BoardId != boardId) || pinned.Branches.Any(b => b.RepositoryId != repositoryId) ||
@@ -165,7 +210,7 @@ public static class HierarchicalProjectDelivery
         var draft = existing.SingleOrDefault();
         if (draft is not null && (draft.ManagerOrganizationUserId != managerId || draft.Scopes.Any(x => x.BoardId != boardId) || draft.Branches.Any(x => x.RepositoryId != repositoryId)))
             throw new DeliveryStaffingException("The existing draft belongs to another manager or board; reconcile its scope explicitly.");
-        var board = await context.Platform.Work.ReadBoardAsync(boardId, ct);
+        var board = selection ?? await context.Platform.Work.ReadBoardAsync(boardId, ct);
         if (selectedStories is not null)
         {
             var requested = board.Items.Where(x => selectedStories.Contains(x.Id)).ToArray();
