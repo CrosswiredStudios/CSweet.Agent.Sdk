@@ -82,7 +82,7 @@ public static class HierarchicalProjectDelivery
     internal static string SelectBuildReadinessRole(AgentTeamContext roster) =>
         new[] { "game-build-release-engineer", "game-technical-director", "software-developer" }
             .FirstOrDefault(role => RoleTaxonomy.SelectAssignment(roster.Members, BuildReadinessRequirements(role)) is not null)
-        ?? throw new DeliveryStaffingException("Build readiness needs an eligible Build Release Engineer, Technical Director, or Developer with canonical execution and build-readiness support. Certified build evidence is still required.");
+        ?? throw new DeliveryStaffingException("Build readiness needs an eligible Build Release Engineer, Technical Director, or Developer with canonical execution and build-readiness support. Exact candidate evidence is still required.");
 
     public static async Task<WorkDeliveryPlanResponse> PrepareAsync(Guid projectId, Guid boardId,
         Guid managerId, AgentTeamContext roster, Guid repositoryId, string defaultBranch,
@@ -339,22 +339,15 @@ public static class HierarchicalProjectDelivery
         {
             if (repositoryId == Guid.Empty || string.IsNullOrWhiteSpace(defaultBranch)) throw new InvalidOperationException("Code delivery needs an authorized repository and default branch.");
             WorkDeliveryBuildSpecification? build = retainedRelease?.Build;
-            if (!software && !useComputeTest && build is null)
-            {
-                var adapters = await context.Platform.ReadEligibleToolchainsAsync(new(RequiredOperations: ["build"]), ct);
-                var recipes = adapters.Where(a => a.Eligibility.ExpiresAt > DateTimeOffset.UtcNow && a.Eligibility.CompatibleCapacityOnline)
-                    .SelectMany(a => a.Definition.Recipes.Where(r => r.Operations.Contains("build")).SelectMany(r => r.TargetKeys.Select(t =>
-                        new WorkDeliveryBuildSpecification(a.Definition.Id, a.Eligibility.ProviderInstallationId, r.Key, t,
-                            System.Text.Json.JsonSerializer.SerializeToElement(new { }))))).ToArray();
-                if (recipes.Length != 1) throw new DeliveryStaffingException("Delivery readiness needs either a Technical Director with compute-test support or an explicitly selected certified build recipe, provider, configuration and target. Sprint setup will resume after the available option is selected.");
-                build = recipes[0];
-            }
+            // Only retained, explicit legacy bindings need a certified provider. New builds
+            // use the team's declaration, independently from compute-only review.
+            var readiness = useComputeTest ? "compute-test" : build != null || software ? "certified-build" : "repository-build";
             // Accepted increments accumulate on a project integration branch. Product release
             // remains a separate plan with its own exact-candidate reviews and default target.
             var targetBranch = selectedEpics is null ? defaultBranch : $"csweet/integration/{projectId:N}";
             branches.Add(new(repositoryId, WorkExecutionScopes.Release, null, releaseBranch, targetBranch) {
                 TargetBaseBranch = selectedEpics is null ? null : defaultBranch,
-                Build = build, ReadinessMode = useComputeTest ? "compute-test" : "certified-build" });
+                Build = build, ReadinessMode = readiness });
         }
         // Retain explicitly selected branch/build topology when refreshing a draft.
         if (draft is not null)

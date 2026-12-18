@@ -596,3 +596,11 @@ tools page the identified incident and exact document revisions through the auth
 client. `AgentCoordinationEvents.TurnRequested` delivers the colleague’s question and the reporting
 employee’s finalization. Headquarters persists one source summary and checks current audience and
 document access before accepting the reply. Both callbacks can be redelivered after a lost acknowledgement.
+
+## Repository pipelines
+
+Use `platform.pipeline.software.v1` through `Platform.Pipelines.SoftwareAsync` for
+itemized requests and current decisions. Only the owner can configure delegation.
+The grant alone never authorizes a decision or software use. Re-read state on
+pipeline changes. A repository proposal binds the declaration path to a project.
+Build access, software approvals and activation are separate decisions.
