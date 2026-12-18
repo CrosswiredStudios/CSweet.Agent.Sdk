@@ -6,6 +6,8 @@ namespace CSweet.Agent.SDK.Tests;
 public sealed class DeliveryBuildReadinessTests
 {
     [Theory]
+    [InlineData("repository", "approved", true)]
+    [InlineData("wrong-repository-commit", "blocked", true)]
     [InlineData("Queued", "awaiting-build", false)]
     [InlineData("Running", "awaiting-build", false)]
     [InlineData("Succeeded", "approved", false)]
@@ -35,10 +37,21 @@ public sealed class DeliveryBuildReadinessTests
             Id = planId, WorkstreamId = project, Status = "Active", ScopeRevision = state == "stale-scope" ? 2 : 1, Executions = [execution],
             Branches = [new(candidate.Repositories[0].RepositoryId, "Release", null, "release", "main") { Build = specification }],
             Scopes = [new("Release", null, Guid.NewGuid(), 1, [], new(["Build exact source"], ["Packaging exists"]), [])] };
+        var repository = state is "repository" or "wrong-repository-commit";
+        if (repository) plan = plan with { Branches = [plan.Branches.Single() with { Build = null, ReadinessMode = "repository-build" }] };
         var requests = new List<RequestBuildV2Request>();
         var runtime = new AgentTestRuntime()
             .RegisterCapability<ReadWorkDeliveryPlansRequest, IReadOnlyList<WorkDeliveryPlanResponse>>(WorkDeliveryCapabilities.Read,
                 (_, _) => Task.FromResult<IReadOnlyList<WorkDeliveryPlanResponse>>([plan]))
+            .RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read, (read, _) =>
+            {
+                Assert.Equal(executionId, read.ReleaseExecutionId);
+                var source = candidate.Repositories[0];
+                return Task.FromResult(new ProjectPipelineSnapshot(project,
+                    [new PipelineDefinition(source.RepositoryId, 2, "Active", null, ".") { Execution = new() }], [], null, null, null, 0)
+                { ReleaseBuild = new(Guid.NewGuid(), source.RepositoryId, executionId, state == "repository" ? source.CandidateCommitSha : source.TargetCommitSha,
+                    2, new string('b', 64), [new string('c', 64)]) });
+            })
             .RegisterCapability<RequestBuildV2Request, DeliveryBuildV2>(PlatformCapabilities.BuildRequest, (request, _) => {
                 requests.Add(request);
                 if (state == "denied") throw new PlatformCapabilityException(PlatformCapabilities.BuildRequest,
@@ -62,7 +75,7 @@ public sealed class DeliveryBuildReadinessTests
         var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(json)!;
         Assert.Equal(expected, outcome.OutcomeCode);
         Assert.Equal(noBuild ? 0 : 1, requests.Count);
-        if (expected is "approved" or "awaiting-build") {
+        if (!repository && expected is "approved" or "awaiting-build") {
             var firstKey = requests[0].IdempotencyKey;
             await DeliveryBuildReadiness.ExecuteAsync(assignment, context, default);
             Assert.Equal(firstKey, requests[1].IdempotencyKey);

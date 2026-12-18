@@ -9,6 +9,27 @@ public static class DeliveryBuildReadiness
     /// <summary>Advertises explicit stage support in addition to canonical execution; declarations grant no authority.</summary>
     public const string ExecutionCapability = "work.execution.build-readiness.v1";
 
+    /// <summary>Consume the exact result produced by the platform for this release. QA remains independent.</summary>
+    public static async Task<AgentWorkResult> RepositoryAsync(WorkExecutionAssignment assignment, WorkDeliveryPlanResponse plan,
+        AgentRuntimeContext context, CancellationToken ct)
+    {
+        var candidate = assignment.Candidate ?? throw new InvalidOperationException("Missing candidate.");
+        var repo = candidate.Repositories.Single();
+        var snapshot = await context.Platform.Pipelines.ReadReleaseAsync(assignment.WorkstreamId, assignment.ExecutionId, ct);
+        if (snapshot.WorkstreamId != assignment.WorkstreamId || snapshot.ReleaseBuild is not { } result ||
+            result.ExecutionId != assignment.ExecutionId || result.RepositoryId != repo.RepositoryId ||
+            result.Commit != repo.CandidateCommitSha || result.BuildId == Guid.Empty || result.OutputDigests.Count == 0 ||
+            !snapshot.Definitions.Any(p => p.Execution != null && p.Revision == result.PipelineRevision &&
+                p.RepositoryId == repo.RepositoryId && p.Status == "Active"))
+            throw new InvalidOperationException("Refresh the exact repository build before release review.");
+        var scope = plan.Scopes.Single(x => x.Scope == assignment.Scope && x.ItemId == assignment.ItemId);
+        return DeliveryScopeReview.Outcome(assignment, new(candidate.Digest, true,
+            "The repository pipeline produced the assigned candidate. Independent product review is still required.",
+            scope.Planning.AcceptanceCriteria.Select(c => new WorkDeliveryCriterionResult(c, true,
+                $"Packaging evidence only. Build {result.BuildId:D}, commit {result.Commit}, first output SHA256 {result.OutputDigests[0]}")).ToArray(), [])
+            { BuildIds = [result.BuildId] });
+    }
+
     /// <summary>Execute one bounded build readiness attempt; pending builds resume through durable platform events.</summary>
     public static async Task<AgentWorkResult> ExecuteAsync(WorkExecutionAssignment assignment,
         AgentRuntimeContext context, CancellationToken ct)
@@ -29,6 +50,9 @@ public static class DeliveryBuildReadiness
                 throw new UnauthorizedAccessException("The build assignment or candidate changed.");
             if (plan.Branches.Where(x => x.Scope == assignment.Scope && x.ItemId == assignment.ItemId).All(x => x.ReadinessMode == "compute-test"))
                 return await DeliveryComputeTest.ExecuteAuthorizedAsync(assignment, plan, context, ct);
+            if (plan.Branches.Any(x => x.Scope == assignment.Scope && x.ItemId == assignment.ItemId &&
+                x.ReadinessMode == "repository-build"))
+                return await RepositoryAsync(assignment, plan, context, ct);
             var builds = new List<DeliveryBuildV2>();
             foreach (var repository in candidate.Repositories)
             {

@@ -587,9 +587,17 @@ canonical versions inspected. A platform conflict requires a fresh owner judgmen
 ## Project pipelines
 
 An agent providing `work.pipeline.assess.v1` needs project scope, `platform.pipeline.read.v1`,
-`platform.pipeline.propose.v1`, `platform.toolchain.catalog.read.v2` and `platform.build.request.v2`.
+ `platform.pipeline.propose.v1` and `platform.build.request.v2`. Legacy recipes also use `platform.toolchain.catalog.read.v2`.
 The base SDK checks the assigned assessment against current project state and proposes a matching certified
 web recipe for owner review. `ProjectPipelineClient.DescribeDevelopmentAsync` gives developers the last
 healthy commit, artifact identity, reference and most recent run status.
 
 Use `platform.pipeline.read.v1` for assigned project status, `platform.pipeline.propose.v1` for reviewed build configuration and `platform.pipeline.qa-artifact.v1` for the current reviewer’s pinned site. Proposals require owner activation.
+
+## Repository pipelines
+
+Use `platform.pipeline.software.v1` through `Platform.Pipelines.SoftwareAsync` for
+itemized requests and current decisions. Only the owner can configure delegation.
+The grant alone never authorizes a decision or software use. Re-read state on
+pipeline changes. A repository proposal binds the declaration path to a project.
+Build access, software approvals and activation are separate decisions.

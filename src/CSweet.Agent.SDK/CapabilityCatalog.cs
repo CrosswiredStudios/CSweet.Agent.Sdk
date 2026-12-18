@@ -179,6 +179,7 @@ public static class CapabilityNames
         public const string ArtifactDecideV2 = "platform.artifact.decide.v2";
         public const string ToolchainCatalogRead = DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2;
         public const string PipelineRead = ProjectPipelineCapabilities.Read;
+        public const string PipelineSoftware = ProjectPipelineCapabilities.Software;
         public const string PipelinePropose = ProjectPipelineCapabilities.Propose;
         public const string PipelineQaArtifact = ProjectPipelineCapabilities.QaArtifact;
         public const string BuildRequest = DeliveryEvidenceCapabilityNames.BuildRequestV2;
@@ -522,6 +523,7 @@ public static class CapabilityCatalog
                 CapabilityNames.Platform.ArtifactPackageDecide,
                 CapabilityNames.Platform.ToolchainCatalogRead,
                 CapabilityNames.Platform.PipelineRead,
+                CapabilityNames.Platform.PipelineSoftware,
                 CapabilityNames.Platform.PipelinePropose,
                 CapabilityNames.Platform.PipelineQaArtifact,
                 CapabilityNames.Platform.BuildRequest,

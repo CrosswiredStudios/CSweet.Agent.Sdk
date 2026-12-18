@@ -528,3 +528,11 @@ The model-hidden `platform.workstream.delivery.complete.v1` requires its own rev
 ## Document evidence and rework (5.38.0)
 
 `DocumentEvidence` re-reads authorized exact accepted revisions and checks their content digests. `DocumentResearch` offers only granted public research reads, bounds page observations and treats retrieved text as untrusted evidence. It never supplies calendar or host tools. `DocumentWork` retains attempt-bound drafts, validates retained artifact ownership and publishes identities through typed artifact commands. A model's request for resolution is a blocked outcome, not approval. `WorkRequirementResolution` binds inference-authored choices to code-owned authority, source evidence and material dependency identity, then re-reads the current decision. Callback observation reuse never crosses a lease, model turn or effect; exact source, decision, item and authority reads remain fresh.
+
+## Repository pipelines
+
+Use `platform.pipeline.software.v1` through `Platform.Pipelines.SoftwareAsync` for
+itemized requests and current decisions. Only the owner can configure delegation.
+The grant alone never authorizes a decision or software use. Re-read state on
+pipeline changes. A repository proposal binds the declaration path to a project.
+Build access, software approvals and activation are separate decisions.
