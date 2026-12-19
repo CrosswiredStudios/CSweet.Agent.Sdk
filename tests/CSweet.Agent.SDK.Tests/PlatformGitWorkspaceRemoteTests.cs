@@ -4,9 +4,31 @@ using System.Text.Json;
 namespace CSweet.Agent.SDK.Tests;
 
 /// <summary>Runs the real git program against a local bare repository standing in for the platform.</summary>
+[Collection("Workspace sync configuration")]
 public sealed class PlatformGitWorkspaceRemoteTests
 {
     private const string Branch = "work/task-1";
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Retained_clone_and_archive_export_only_the_root_pipeline_declaration()
+    {
+        using var limits = new WorkspaceSyncTests();
+        await using var fixture = await Fixture.CreateAsync();
+        var git = fixture.Client();
+        var local = await git.CloneAsync(fixture.Workspace, 7);
+        await File.WriteAllTextAsync(Path.Combine(local.Path, ".git", "info", "exclude"), ".csweet/\n");
+        local = await git.CloneAsync(fixture.Workspace, 7);
+        Directory.CreateDirectory(Path.Combine(local.Path, "nested", ".csweet"));
+        foreach (var name in new[] { ".csweet/outcome.json", ".csweet/pipeline.json", "nested/.csweet/pipeline.json" })
+            await File.WriteAllTextAsync(Path.Combine(local.Path, name), "{}");
+        using var snapshot = new System.IO.Compression.ZipArchive(new MemoryStream(
+            await PlatformGitWorkspaceClient.CreateSnapshotAsync(local.Path, default)));
+        Assert.Equal(new[] { ".csweet/pipeline.json", "a.txt" }, snapshot.Entries.Select(e => e.FullName).Order());
+        Assert.NotNull(await git.CommitAsync(local, Commit));
+        await git.PushAsync(local, 7);
+        var files = await fixture.GitAsync(fixture.Remote, "ls-tree", "-r", "--name-only", Branch);
+        Assert.Equal(new[] { ".csweet/pipeline.json", "a.txt" }, files.Split('\n').Select(f => f.Trim()).Order());
+    }
     private static readonly GitWorkspaceCommitRequest Commit = new("feat(task): add b", "Adrian", "adrian@agents.csweet.invalid");
 
     [Fact]

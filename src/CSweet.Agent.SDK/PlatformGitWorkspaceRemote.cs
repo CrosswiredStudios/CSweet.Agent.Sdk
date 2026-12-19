@@ -48,7 +48,8 @@ public sealed partial class PlatformGitWorkspaceClient
     private static readonly Regex BranchPattern = new(@"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\z", RegexOptions.CultureInvariant);
     private static readonly Regex CommitPattern = new(@"\A([0-9a-f]{40}|[0-9a-f]{64})\z", RegexOptions.CultureInvariant);
     // Never committed: the SDK's receipt and dependency folders every developer restores for themselves.
-    private static readonly string[] LocalExcludes = [".csweet/", "node_modules/", ".venv/"];
+    private static readonly string[] LocalExcludes = [".csweet/", "!/.csweet/", "/.csweet/*", "!/.csweet/pipeline.json",
+        "/.csweet/pipeline.json/", "node_modules/", ".venv/"];
 
     /// <summary>
     /// Clone the assigned workspace with git into this runtime's writable storage and check out its
@@ -69,6 +70,11 @@ public sealed partial class PlatformGitWorkspaceClient
             if (!File.Exists(receipt) || await File.ReadAllTextAsync(receipt, ct) != identity ||
                 !Directory.Exists(Path.Combine(path, ".git")))
                 throw new InvalidOperationException("The local workspace identity does not match the retained assignment.");
+            // Older retained clones excluded the whole folder. Preserve repository ignore rules.
+            var exclude = Path.Combine(path, ".git", "info", "exclude");
+            EnsureNoLinks(exclude);
+            if (!File.Exists(exclude) || !(await File.ReadAllLinesAsync(exclude, ct)).Contains("!/.csweet/pipeline.json"))
+                await File.AppendAllLinesAsync(exclude, LocalExcludes, ct);
             // The forwarder port changes when the agent process restarts.
             await RequireGitAsync(path, ["remote", "set-url", "origin", remote.RemoteUrl], null, "configure the workspace remote", ct);
             return await WithResumeStateAsync(workspace with { Path = path }, assignmentRevision, ct);
@@ -157,6 +163,7 @@ public sealed partial class PlatformGitWorkspaceClient
         if (!IsIdentityPart(request.AuthorName) || !IsIdentityPart(request.AuthorEmail))
             throw new ArgumentException("A commit author name and email without angle brackets or line breaks are required.");
         var path = RequireLocalClone(workspace);
+        EnsureNoLinks(Path.Combine(path, ".csweet", "pipeline.json"));
         await RequireGitAsync(path, ["add", "--all"], null, "stage the changes", ct);
         var staged = await GitProcess.RunAsync(path, ["diff", "--cached", "--quiet"], null, ct);
         if (staged.ExitCode == 0) return null;

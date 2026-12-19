@@ -160,7 +160,7 @@ public sealed partial class PlatformGitWorkspaceClient
             foreach (var path in EnumerateSourceFiles(root).Order(StringComparer.Ordinal))
             {
                 var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-                if (relative.Split('/').Any(p => p.Equals(".git", StringComparison.OrdinalIgnoreCase) || p.Equals(".csweet", StringComparison.OrdinalIgnoreCase) || p.Equals("node_modules", StringComparison.OrdinalIgnoreCase) || p.Equals(".venv", StringComparison.OrdinalIgnoreCase))) continue;
+                if (relative != ".csweet/pipeline.json" && relative.Split('/').Any(p => p.Equals(".git", StringComparison.OrdinalIgnoreCase) || p.Equals(".csweet", StringComparison.OrdinalIgnoreCase) || p.Equals("node_modules", StringComparison.OrdinalIgnoreCase) || p.Equals(".venv", StringComparison.OrdinalIgnoreCase))) continue;
                 EnsureNoLinks(path); total = checked(total + new FileInfo(path).Length);
                 if (++count > limits.MaximumFileCount || total > limits.MaximumExpandedBytes)
                     throw new InvalidDataException("Source exceeds the configured workspace content limit.");
@@ -177,6 +177,10 @@ public sealed partial class PlatformGitWorkspaceClient
 
     private static IEnumerable<string> EnumerateSourceFiles(string root)
     {
+        // The rest of .csweet is runtime-private, including on retained workspaces.
+        var declaration = Path.Combine(root, ".csweet", "pipeline.json");
+        EnsureNoLinks(declaration);
+        if (File.Exists(declaration)) yield return declaration;
         var directories = new Stack<string>(); directories.Push(root);
         while (directories.TryPop(out var directory))
         foreach (var path in Directory.EnumerateFileSystemEntries(directory))

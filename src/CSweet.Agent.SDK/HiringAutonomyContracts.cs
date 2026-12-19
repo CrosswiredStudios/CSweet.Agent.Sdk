@@ -8,7 +8,31 @@ public static class HiringAutonomyCapabilities
     public const string Submit = CapabilityNames.Platform.HiringDelegationSubmit;
 }
 public enum HiringSelectionMode { RecommendCandidates, ChooseCandidates, Automatic }
-public enum AutomaticHiringLevel { ApprovedPackages, WithinLimits, BroadDelegation }
+public enum AutomaticHiringLevel { ApprovedPackages, WithinLimits, BroadDelegation, MinimalRisk, LowRisk, MediumRisk, HighRisk }
+
+/// <summary>Headquarters assesses the actual access. Unclassified access always requires review.</summary>
+public enum AgentAccessRisk { Unclassified, Minimal, Low, Medium, High }
+public sealed record AgentAccessAssessment(AgentAccessRisk Risk, string Reason);
+
+/// <summary>Owner-facing consent text shared with the platform that verifies the answered decision.</summary>
+public sealed record HiringRiskChoice(string Id, string Label, string Description, AutomaticHiringLevel Level)
+{
+    public const string Prompt = "What level of security risk can I approve when hiring automatically?";
+    public static IReadOnlyList<HiringRiskChoice> Options { get; } = Array.AsReadOnly<HiringRiskChoice>([
+        new("minimal", "Minimal risk only", "I can install agents and grant basic access to assigned work and internal conversations.", AutomaticHiringLevel.MinimalRisk),
+        new("low", "Up to low risk", "I can also install agents and grant access to create internal content and manage project work.", AutomaticHiringLevel.LowRisk),
+        new("medium", "Up to medium risk", "I can also install agents and grant project repository access, isolated code execution and public internet access.", AutomaticHiringLevel.MediumRisk),
+        new("high", "Up to high risk", "I can also install agents and grant sensitive access, including financial data or infrastructure administration. Separate mandatory approvals still apply.", AutomaticHiringLevel.HighRisk)
+    ]);
+    public static AgentAccessRisk? Ceiling(AutomaticHiringLevel level) => level switch
+    {
+        AutomaticHiringLevel.MinimalRisk => AgentAccessRisk.Minimal,
+        AutomaticHiringLevel.LowRisk => AgentAccessRisk.Low,
+        AutomaticHiringLevel.MediumRisk => AgentAccessRisk.Medium,
+        AutomaticHiringLevel.HighRisk => AgentAccessRisk.High,
+        _ => null
+    };
+}
 public enum HiringPublisherPreference { PreferFirstParty, FirstPartyOnly, BestFit }
 
 /// <summary>Owner-controlled hiring authority; conversation memory cannot grant authority.</summary>

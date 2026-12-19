@@ -268,6 +268,7 @@ public sealed record AvailableAgent(
     IReadOnlyList<string>? RoleCategoryKeys = null,
     IReadOnlyList<string>? SpecializationKeys = null)
 {
+    public AgentAccessAssessment? AccessAssessment { get; init; }
     public string? LongDescription { get; init; }
     public string? ImageUrl { get; init; }
     public string? CompanyLogoUrl { get; init; }

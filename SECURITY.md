@@ -529,6 +529,10 @@ The model-hidden `platform.workstream.delivery.complete.v1` requires its own rev
 
 `DocumentEvidence` re-reads authorized exact accepted revisions and checks their content digests. `DocumentResearch` offers only granted public research reads, bounds page observations and treats retrieved text as untrusted evidence. It never supplies calendar or host tools. `DocumentWork` retains attempt-bound drafts, validates retained artifact ownership and publishes identities through typed artifact commands. A model's request for resolution is a blocked outcome, not approval. `WorkRequirementResolution` binds inference-authored choices to code-owned authority, source evidence and material dependency identity, then re-reads the current decision. Callback observation reuse never crosses a lease, model turn or effect; exact source, decision, item and authority reads remain fresh.
 
+## Automatic hiring
+
+Headquarters classifies verified access and enforces owner risk thresholds. Agents consume the resulting hiring mode and cannot assign a rating. Never treat catalog metadata or a risk label as a grant.
+
 ## Repository pipelines
 
 Use `platform.pipeline.software.v1` through `Platform.Pipelines.SoftwareAsync` for

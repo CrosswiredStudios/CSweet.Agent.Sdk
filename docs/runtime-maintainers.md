@@ -597,6 +597,10 @@ client. `AgentCoordinationEvents.TurnRequested` delivers the colleague’s quest
 employee’s finalization. Headquarters persists one source summary and checks current audience and
 document access before accepting the reply. Both callbacks can be redelivered after a lost acknowledgement.
 
+## Automatic hiring
+
+Headquarters classifies verified access and enforces owner risk thresholds. Agents consume the resulting hiring mode and cannot assign a rating. Never treat catalog metadata or a risk label as a grant.
+
 ## Repository pipelines
 
 Use `platform.pipeline.software.v1` through `Platform.Pipelines.SoftwareAsync` for

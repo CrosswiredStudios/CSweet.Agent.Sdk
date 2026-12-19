@@ -17,6 +17,17 @@ public sealed class HiringAutonomyContractTests
     }
 
     [Fact]
+    public void RiskChoicesRoundTripWithoutReinterpretingLegacyAuthority()
+    {
+        Assert.Equal(4, HiringRiskChoice.Options.Select(x => x.Id).Distinct().Count());
+        Assert.Equal(new AgentAccessRisk?[] { AgentAccessRisk.Minimal, AgentAccessRisk.Low, AgentAccessRisk.Medium, AgentAccessRisk.High },
+            HiringRiskChoice.Options.Select(x => HiringRiskChoice.Ceiling(JsonSerializer.Deserialize<HiringPolicySettings>(
+                JsonSerializer.Serialize(new HiringPolicySettings(HiringSelectionMode.Automatic, x.Level)))!.AutomaticLevel)));
+        foreach (var level in new[] { (AutomaticHiringLevel)0, (AutomaticHiringLevel)1, (AutomaticHiringLevel)2, (AutomaticHiringLevel)999 })
+            Assert.Null(HiringRiskChoice.Ceiling(level));
+    }
+
+    [Fact]
     public void DefaultsRequireHumanHireConfirmationAndPreferFirstParty()
     {
         var settings = new HiringPolicySettings();
