@@ -60,9 +60,9 @@
     "SdkVersion": {
       "type": "parameter",
       "datatype": "string",
-      "defaultValue": "5.63.1",
+      "defaultValue": "5.64.0",
       "description": "Pinned CSweet.Agent.SDK NuGet version.",
-      "replaces": "5.63.1"
+      "replaces": "5.64.0"
     }
   },
   "sources": [

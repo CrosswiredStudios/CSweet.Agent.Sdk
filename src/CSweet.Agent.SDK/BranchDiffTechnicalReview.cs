@@ -78,6 +78,11 @@ internal static partial class BranchDiffTechnicalReview
         if (unwanted.Length > 0)
             return new(reference.CandidateCommitSha, reference.TargetCommitSha, false, "Remove generated/dependency additions before review.",
                 unwanted.Select(path => $"{path}: remove generated/dependency code from the snapshot, update .gitignore and build from pinned dependencies.").ToArray());
+        if (reference.ImplementationEvidence.FirstOrDefault(x => x.Command == RepositoryPipelinePreflight.Receipt &&
+            (!x.Succeeded || x.ExitCode != 0)) is { } failure)
+            return new(reference.CandidateCommitSha, reference.TargetCommitSha, false,
+                "The candidate failed repository pipeline preflight.",
+                [failure.DiagnosticExcerpt ?? "Correct the repository pipeline before resubmission."]);
         // A declared verification is checked in code, before any model call, so the author, this review and QA
         // apply one rule instead of each reading constraint prose differently.
         var verification = DeclaredVerification(planning as WorkItemPlanningSpecification, reference.ImplementationEvidence);

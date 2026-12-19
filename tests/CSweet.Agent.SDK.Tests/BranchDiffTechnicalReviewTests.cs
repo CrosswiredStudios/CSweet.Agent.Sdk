@@ -26,6 +26,18 @@ public sealed class BranchDiffTechnicalReviewTests
     }
 
     [Fact]
+    public async Task FailedCandidatePipelineOverridesPassingWorkstationChecksBeforeInference()
+    {
+        const string reason = "Declare node with its exact software identity before running build.";
+        var reference = Reference() with { ImplementationEvidence =
+            [new("node verify.mjs", true, 0), new(RepositoryPipelinePreflight.Receipt, false, -1, reason)] };
+        var result = await BranchDiffTechnicalReview.ExecuteAsync(reference, null,
+            (_, _) => throw new InvalidOperationException(), null!, default);
+        Assert.False(result.Approved);
+        Assert.Equal(reason, Assert.Single(result.Findings));
+    }
+
+    [Fact]
     public async Task ThirteenPagesCorrectMalformedFourthResponseWithoutRepeatingEarlierPages()
     {
         var reference = Reference(146391);
