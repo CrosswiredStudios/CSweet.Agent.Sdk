@@ -15,7 +15,7 @@ namespace CSweet.Agent.SDK;
 /// exceptions, the page decided its own results from what it intended (a planned brick path, a cap counted only at
 /// booking time), and the record transcribed intent. QA, the only role able to observe, found one mismatch per round.
 /// </remarks>
-public static class BrowserScenarios
+public static partial class BrowserScenarios
 {
     /// <summary>The page exposes <c>window.csweetScenarios = { run: async () =&gt; report }</c>.</summary>
     public const string Global = "csweetScenarios";
@@ -53,7 +53,7 @@ public static class BrowserScenarios
         "evidence cites no emitted event fails. Every invariant the harness computes must be a check: a value that is computed " +
         "and not checked is a hidden failure. Do not set pass or fail yourself; the runner decides. run() must finish within 10 " +
         "seconds. Then build and call run_browser_scenarios with the build directory and every observation record (markdown) " +
-        "this ticket delivers: the runner regenerates each record's measured section between csweet:observed markers from the " +
+        "this ticket adds. Submission also discovers existing active records. The runner regenerates each record's measured section between csweet:observed markers from the " +
         "actual run. Call it before check_browser_build, because regenerating a record changes source and an earlier browser " +
         "check would have to be repeated. Write interpretation, uncertainties and reasoning from source outside that section, and never restate a " +
         "measured value there by hand; label reasoning from source as expected from source. Fix the game, or a wrong " +

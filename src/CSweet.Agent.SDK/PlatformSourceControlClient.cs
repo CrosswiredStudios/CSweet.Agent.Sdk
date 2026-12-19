@@ -84,6 +84,7 @@ public sealed record ReviewGitMergeRequest(
     public bool IncludePatch { get; init; } = true;
     /// <summary>Read one bounded page, pinned to the publication and source/target observed earlier.</summary>
     public GitReviewDiffRead? DiffRead { get; init; }
+    public bool IncludeSourceContext { get; init; }
 }
 
 public sealed record GitReviewDiffRead(Guid PublicationId, string CandidateCommitSha, string? TargetCommitSha,
@@ -113,6 +114,10 @@ public sealed record GitMergeReview(
     public IReadOnlyList<string> RemovedFiles { get; init; } = [];
     public string? PatchDigest { get; init; }
     public GitReviewDiffPage? DiffPage { get; init; }
+    public string? SourceContext { get; init; }
+    // Populated only by the SDK from the authorized assignment, never by a repository.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal IReadOnlyList<CSweet.WorkManagement.Contracts.WorkExecutionEvidence> ReviewContext { get; init; } = [];
 }
 
 public static class GitMergeDecisions

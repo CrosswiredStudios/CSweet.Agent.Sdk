@@ -21,10 +21,25 @@ public static class DeliveryTaskTechnicalReview
             item.StageAssignments.Where(x => x.StageKey is "development" or "specialist-execution").Any(x => x.AgentInstallationId.ToString() == context.InstallationId))
             throw new InvalidOperationException("Technical Review requires the current independent reviewer and authorized code delivery.");
         var candidate = await context.Platform.SourceControl.ReviewMergeAsync(new(item.Id, assignment.AssignmentRevision,
-            $"task-review:{assignment.StageExecutionId:N}:{assignment.AttemptId:N}") { IncludePatch = false }, ct);
+            $"task-review:{assignment.StageExecutionId:N}:{assignment.AttemptId:N}") { IncludePatch = false, IncludeSourceContext = assignment.Traversal > 0 ||
+                assignment.Evidence?.Any(e => e.Kind == ReviewVerification.EvidenceKind) == true }, ct);
         if (candidate.TargetBranch != item.Delivery.BaseBranch || candidate.TargetCommitSha is not { Length: 40 or 64 } ||
             candidate.CandidateCommitSha.Length is not (40 or 64))
             throw new InvalidOperationException("The review must include the exact source, authorized story target and reviewable patch.");
+        var reviewContext = (assignment.Evidence ?? []).Where(e => e.Kind is ReviewVerification.HistoryKind
+            or ReviewVerification.SourceKind or ReviewVerification.EvidenceKind).ToArray();
+        foreach (var evidence in reviewContext.Where(e => e.Kind == ReviewVerification.EvidenceKind))
+        {
+            var measurement = JsonSerializer.Deserialize<ReviewMeasurement>(evidence.Value, Json);
+            if (measurement?.Request is not { } request || request.PublicationId != candidate.PublicationId ||
+                request.RepositoryId != candidate.RepositoryId || request.ReviewStageId != assignment.StageExecutionId ||
+                request.SourceCommitSha != candidate.CandidateCommitSha ||
+                measurement.Observation.CandidateDigest != candidate.CandidateCommitSha)
+                throw new InvalidOperationException("The requested verification belongs to a different review candidate.");
+        }
+        if (candidate.SourceContext is { } source)
+            reviewContext = [.. reviewContext, new(ReviewVerification.SourceKind, "Current publication files", source, "application/json")];
+        candidate = candidate with { ReviewContext = reviewContext };
         // File judgments only see this scope and their own source. Publication identity and validation
         // receipts are checked on every final decision. A new target or changed assignment cannot inherit them.
         var scope = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { BranchDiffTechnicalReview.Policy,
@@ -61,7 +76,7 @@ public static class DeliveryTaskTechnicalReview
         }
         var candidateFingerprint = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { scope, assignment.AssignmentRevision,
             candidate.PublicationId, candidate.SourceBranch, candidate.CandidateCommitSha, candidate.PatchDigest, candidate.ChangedFiles,
-            candidate.RemovedFiles, candidate.ImplementationEvidence }, Json));
+            candidate.RemovedFiles, candidate.ImplementationEvidence, reviewContext }, Json));
         var historyKey = $"task-review-open:{item.Id:N}:{scope}";
         AgentOperatingState<BranchDiffTechnicalReview.ReviewHistory>? history = null;
         async Task<BranchDiffTechnicalReview.ReviewHistory?> ReadHistory(CancellationToken token)

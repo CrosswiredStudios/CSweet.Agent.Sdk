@@ -41,6 +41,13 @@ async function csweetMain() {
   for (const record of records) {
     const file = path.resolve(workspace, record);
     if (!file.startsWith(workspace + path.sep)) throw Error('Records must be inside this workspace.');
+    let parent = workspace;
+    for (const part of record.split('/')) {
+      parent = path.join(parent, part);
+      if ((await fs.lstat(parent)).isSymbolicLink()) throw Error('Observation records cannot use links.');
+    }
+    if ((await fs.readFile(file, 'utf8')).split(CSWEET_RECORD_BEGIN)[0].split(/\r?\n/).some(line => line.trim() === '<!-- csweet:observed:historical -->'))
+      throw Error('Cannot regenerate historical record ' + record);
     await fs.access(file).catch(() => { throw Error(`Record ${record} does not exist; create it with its interpretation sections first.`); });
   }
   const executable = process.env.CHROMIUM_PATH || process.env.CHROME_BIN;
@@ -120,6 +127,7 @@ async function csweetMain() {
       const markdown = await fs.readFile(file, 'utf8');
       const updated = csweetReplaceRecord(markdown, csweetRenderRecord(evaluation, { build, browser: version, command }));
       if (updated !== markdown) await fs.writeFile(file, updated);
+      if (await fs.readFile(file, 'utf8') !== updated) throw Error('Generated measurement changed in ' + record);
     }
     const passed = evaluation.passed && errors.length === 0;
     console.log(JSON.stringify({ ...csweetSummary(evaluation), passed, build, browser: version, errors: [...new Set(errors)],
