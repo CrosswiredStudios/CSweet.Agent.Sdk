@@ -200,7 +200,8 @@ internal sealed class AgentRuntimeWorker<TAgent>(
         var context = CreateContext(inferenceScope.BindPlatform(runtime), identity,
             new WorkScopedProgressReporter(progress, inferenceScope));
         context.Resources = lease.Resources;
-        var renewal = RenewLeaseAsync(lease, deadline);
+        string? renewalFailure = null;
+        var renewal = RenewLeaseAsync(lease, deadline, error => renewalFailure = error);
         try
         {
             var delivery = new AgentDelivery(lease.Kind, lease.WorkId, lease.Name, lease.Payload, lease.EventId, lease.CorrelationId);
@@ -220,7 +221,8 @@ internal sealed class AgentRuntimeWorker<TAgent>(
             inferenceScope.Close();
             try
             {
-                await runtime.FailAsync(lease, "The agent work deadline elapsed or was cancelled by the platform.", runtimeCancellation);
+                await runtime.FailAsync(lease, renewalFailure ??
+                    "agent-failure:v1;code=runtime.work_deadline;retryable=true", runtimeCancellation);
             }
             catch (Exception exception)
             {
@@ -333,15 +335,30 @@ internal sealed class AgentRuntimeWorker<TAgent>(
             .Take(300)
             .ToArray());
 
-    private async Task RenewLeaseAsync(AgentWorkLease lease, CancellationTokenSource workCancellation)
+    internal static string DescribeRenewalFailure(Exception exception)
+    {
+        var status = (exception as HttpRequestException)?.StatusCode;
+        var transient = status is null or System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests
+            or System.Net.HttpStatusCode.InternalServerError or System.Net.HttpStatusCode.BadGateway
+            or System.Net.HttpStatusCode.ServiceUnavailable or System.Net.HttpStatusCode.GatewayTimeout;
+        return $"agent-failure:v1;code=runtime.lease_renewal;retryable={(transient ? "true" : "false")}" +
+            (status.HasValue ? $";httpStatus={(int)status}" : "");
+    }
+
+    private async Task RenewLeaseAsync(AgentWorkLease lease, CancellationTokenSource workCancellation,
+        Action<string> recordFailure)
     {
         var interval = TimeSpan.FromSeconds(Math.Clamp(_options.LeaseRenewalSeconds, 5, 30));
         while (!workCancellation.IsCancellationRequested)
         {
-            await Task.Delay(interval, workCancellation.Token);
             try
             {
-                await runtime.RenewWorkAsync(lease, workCancellation.Token);
+                var remaining = lease.LeaseExpiresAt - DateTimeOffset.UtcNow;
+                if (remaining <= TimeSpan.Zero) throw new TimeoutException("The work lease expired.");
+                // Leave room for a replay when a delivery arrives late or a renewal is short.
+                await Task.Delay(remaining / 2 < interval ? remaining / 2 : interval, workCancellation.Token);
+                var expiry = await runtime.RenewWorkAsync(lease, workCancellation.Token);
+                lease = lease with { LeaseExpiresAt = expiry };
             }
             catch (OperationCanceledException) when (workCancellation.IsCancellationRequested)
             {
@@ -349,6 +366,7 @@ internal sealed class AgentRuntimeWorker<TAgent>(
             }
             catch (Exception exception)
             {
+                recordFailure(DescribeRenewalFailure(exception));
                 logger.LogWarning(exception,
                     "Lease renewal stopped work {WorkId}; the platform may have cancelled or revoked it.",
                     lease.WorkId);

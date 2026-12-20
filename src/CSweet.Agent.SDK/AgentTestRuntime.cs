@@ -20,6 +20,9 @@ public sealed class AgentTestRuntime
     /// <summary>Gets progress values reported during callbacks in their original order.</summary>
     public IReadOnlyList<JsonElement> Progress => _progress;
 
+    /// <summary>Optional fixture allocation for testing recovery on the same or a different toolchain.</summary>
+    public WorkloadResources? Resources { get; set; }
+
     /// <summary>
     /// Gets every capability call the agent attempted, in order: its arguments and either the fixture's result or the
     /// error raised. Calls to unregistered capabilities and fixture failures are included, so a test can assert what an
@@ -150,7 +153,7 @@ public sealed class AgentTestRuntime
             "00000000-0000-0000-0000-000000000003",
             new PlatformCapabilityClient(invoker),
             new TestProgressReporter(_progress),
-            identity);
+            identity) { Resources = Resources };
     }
 
     /// <summary>Executes one capability callback without network or runtime credentials.</summary>

@@ -173,7 +173,7 @@ internal interface IAgentRuntimeTransport : IPlatformToolInvoker, IAsyncDisposab
         int maximumItems,
         CancellationToken cancellationToken);
 
-    Task RenewWorkAsync(
+    Task<DateTimeOffset> RenewWorkAsync(
         AgentWorkLease lease,
         CancellationToken cancellationToken);
 

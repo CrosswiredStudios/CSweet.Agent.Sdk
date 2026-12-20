@@ -141,13 +141,19 @@ internal sealed partial class McpAgentRuntimeClient : IAgentRuntimeTransport, IA
         return ParseWork(work);
     }
 
-    public Task RenewWorkAsync(
+    public async Task<DateTimeOffset> RenewWorkAsync(
         AgentWorkLease lease,
-        CancellationToken cancellationToken) =>
-        InvokeWithoutResultAsync(
-            "csweet/work/renew",
-            new { workId = lease.WorkId, leaseToken = lease.LeaseToken, attempt = lease.Attempt },
-            cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        // Bound the whole exchange (including backoff) by the last confirmed expiry.
+        var remaining = lease.LeaseExpiresAt - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero) throw new TimeoutException("The work lease expired before renewal.");
+        using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        window.CancelAfter(remaining < _controlRequestTimeout ? remaining : _controlRequestTimeout);
+        var result = await InvokeMethodAsync("csweet/work/renew",
+            new { workId = lease.WorkId, leaseToken = lease.LeaseToken, attempt = lease.Attempt }, window.Token);
+        return result.GetProperty("leaseExpiresAt").GetDateTimeOffset();
+    }
 
     public Task ReportProgressAsync(
         AgentWorkLease lease,
@@ -564,7 +570,8 @@ internal sealed partial class McpAgentRuntimeClient : IAgentRuntimeTransport, IA
                         DescribeTransportFailure(exception), exception, exception.StatusCode);
                 }
                 if (method == "csweet/work/renew" &&
-                    response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout &&
+                    response.StatusCode is HttpStatusCode.InternalServerError or HttpStatusCode.RequestTimeout or
+                        HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout &&
                     attempt < MaximumReplaySafeTransportAttempts)
                 {
                     response.Dispose();

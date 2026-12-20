@@ -11,11 +11,43 @@ namespace CSweet.Agent.SDK.Tests;
 
 public sealed class PersonalTodoLeaseLifecycleTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Ticket19_renewal_500_preserves_the_original_lease_and_one_completion()
+    {
+        await using var broker = await McpAgentRuntimeClientTests.StreamingFixture.CreateAsync(null);
+        var requests = new List<string>();
+        broker.Handler.Control = (method, body) =>
+        {
+            Assert.Equal("csweet/work/renew", method);
+            requests.Add(body);
+            return requests.Count == 1 ? new(System.Net.HttpStatusCode.InternalServerError) :
+                new(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(
+                    new { result = new { leaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(3) } }) };
+        };
+        await RunWorkerAsync(false, false, broker.Client);
+        Assert.Equal(2, requests.Count);
+        Assert.Equal(requests[0], requests[1]);
+    }
+
+    [Theory]
+    [InlineData(500, true)]
+    [InlineData(503, true)]
+    [InlineData(403, false)]
+    public void Renewal_diagnostic_is_safe_and_preserves_revocation(int status, bool retry)
+    {
+        var failure = AgentRuntimeWorker<TestAgent>.DescribeRenewalFailure(
+            new HttpRequestException("private reply", null, (System.Net.HttpStatusCode)status));
+        Assert.Equal($"agent-failure:v1;code=runtime.lease_renewal;retryable={retry.ToString().ToLowerInvariant()};httpStatus={status}", failure);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task StartupWaitsForDurableDeliveryThenRunsPersonalWorkWithProgressAndInferenceScope(bool replacement, bool firstProgressFails)
+    public Task StartupWaitsForDurableDeliveryThenRunsPersonalWorkWithProgressAndInferenceScope(bool replacement, bool firstProgressFails) =>
+        RunWorkerAsync(replacement, firstProgressFails);
+
+    private static async Task RunWorkerAsync(bool replacement, bool firstProgressFails, McpAgentRuntimeClient? broker = null)
     {
         var path = Path.GetTempFileName();
         await File.WriteAllTextAsync(path, """
@@ -32,10 +64,10 @@ public sealed class PersonalTodoLeaseLifecycleTests
         // Use the published constant so this test exercises the real startup subscription.
         var manifest = await File.ReadAllTextAsync(path);
         await File.WriteAllTextAsync(path, manifest.Replace("work.personal-todo.claim.v1", PersonalTodoCapabilities.Claim));
-        await using var transport = new Transport(replacement, firstProgressFails);
-        var agent = new TestAgent();
+        await using var transport = new Transport(replacement, firstProgressFails, broker);
+        var agent = new TestAgent { WaitForRenewal = broker is null ? null : transport.Renewed.Task };
         using var worker = new AgentRuntimeWorker<TestAgent>(agent, transport,
-            new AgentPlatformAccessor(), Options.Create(new AgentRuntimeOptions { ManifestPath = path }),
+            new AgentPlatformAccessor(), Options.Create(new AgentRuntimeOptions { ManifestPath = path, LeaseRenewalSeconds = 5 }),
             NullLogger<AgentRuntimeWorker<TestAgent>>.Instance);
         try
         {
@@ -43,7 +75,8 @@ public sealed class PersonalTodoLeaseLifecycleTests
             await transport.WaitingForDelivery.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(0, transport.PersonalClaims);
             transport.DeliveryAvailable.TrySetResult();
-            await transport.Finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await transport.Finished.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(1, transport.LeaseCompletions);
             Assert.Empty(transport.Failures);
             Assert.Equal(1, transport.CompletedItems);
             Assert.Equal(1, transport.InferenceCalls);
@@ -89,6 +122,7 @@ public sealed class PersonalTodoLeaseLifecycleTests
     private sealed class TestAgent : CSweetAgentBase
     {
         public AgentRuntimeContext? RetainedContext;
+        public Task? WaitForRenewal { get; init; }
         public override string AgentId => "com.example.recovery";
         public override string Version => "1.0.0";
         public override async Task<PersonalTodoResult> HandlePersonalTodoAsync(
@@ -98,6 +132,7 @@ public sealed class PersonalTodoLeaseLifecycleTests
             // A failed report is retried once, as an agent that keeps its telemetry would.
             try { await context.ReportProgressAsync(new { stage = "coding" }, cancellationToken); }
             catch (HttpRequestException) { await context.ReportProgressAsync(new { stage = "coding" }, cancellationToken); }
+            if (WaitForRenewal is not null) await WaitForRenewal.WaitAsync(cancellationToken);
             using var client = context.CreateChatClient(new(Guid.NewGuid(), "test-model"));
             var response = await client.GetResponseAsync("Build the application", cancellationToken: cancellationToken);
             Assert.Equal("Implemented", response.Text);
@@ -106,8 +141,9 @@ public sealed class PersonalTodoLeaseLifecycleTests
         }
     }
 
-    private sealed class Transport(bool replacement, bool firstProgressFails = false) : IAgentRuntimeTransport
+    private sealed class Transport(bool replacement, bool firstProgressFails, McpAgentRuntimeClient? broker) : IAgentRuntimeTransport
     {
+        public TaskCompletionSource Renewed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public List<long> AttemptedSequences { get; } = [];
         public TaskCompletionSource WaitingForDelivery { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource DeliveryAvailable { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -115,6 +151,7 @@ public sealed class PersonalTodoLeaseLifecycleTests
         public List<string> Failures { get; } = [];
         public List<long> ProgressSequences { get; } = [];
         public int PersonalClaims, CompletedItems, InferenceCalls;
+        public int LeaseCompletions;
         public Guid EventId => eventId;
         public PersonalTodoItem Item => item;
         public CompletePersonalTodoItemRequest? Completion { get; private set; }
@@ -178,9 +215,22 @@ public sealed class PersonalTodoLeaseLifecycleTests
             ProgressSequences.Add(sequence);
             return Task.CompletedTask;
         }
-        public Task RenewWorkAsync(AgentWorkLease lease, CancellationToken ct) => Task.CompletedTask;
+        public async Task<DateTimeOffset> RenewWorkAsync(AgentWorkLease lease, CancellationToken ct)
+        {
+            Assert.Equal(workId, lease.WorkId);
+            Assert.Equal(1, lease.Attempt);
+            var expiry = broker is null ? DateTimeOffset.UtcNow.AddMinutes(3) : await broker.RenewWorkAsync(lease, ct);
+            Renewed.TrySetResult();
+            return expiry;
+        }
         public Task CompleteAsync(AgentWorkLease lease, AgentWorkResult result, CancellationToken ct)
-        { Finished.TrySetResult(); return Task.CompletedTask; }
+        {
+            Assert.Equal(workId, lease.WorkId);
+            Assert.Equal(1, lease.Attempt);
+            Interlocked.Increment(ref LeaseCompletions);
+            Finished.TrySetResult();
+            return Task.CompletedTask;
+        }
         public Task FailAsync(AgentWorkLease lease, string error, CancellationToken ct)
         { Failures.Add(error); Finished.TrySetResult(); return Task.CompletedTask; }
         public Task CompleteRuntimeAsync(AgentWorkResult result, CancellationToken ct) => Task.CompletedTask;

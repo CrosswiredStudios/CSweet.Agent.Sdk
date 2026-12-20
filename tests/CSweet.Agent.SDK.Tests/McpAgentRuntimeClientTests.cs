@@ -2,6 +2,7 @@ using CSweet.Agent.Contracts.Packaging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
@@ -71,6 +72,9 @@ public sealed class McpAgentRuntimeClientTests
     [Theory]
     [InlineData(0, 2, true)] // Lost response, then recovery.
     [InlineData(503, 2, true)]
+    [InlineData(500, 2, true)] // #19: heartbeat collided with progress.
+    [InlineData(500, 4, false)]
+    [InlineData(408, 3, true)]
     [InlineData(0, 10, false)] // Exhaust bounded retries.
     [InlineData(403, 2, false)] // Revocation is never retried.
     public async Task Heartbeat_retries_only_transient_failures_with_the_same_attempt(int status, int succeedAt, bool succeeds)
@@ -87,15 +91,19 @@ public sealed class McpAgentRuntimeClientTests
                 return new HttpResponseMessage((HttpStatusCode)status);
             }
             return new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}") };
+                { Content = JsonContent.Create(new { result = new { leaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(3) } }) };
         };
         var lease = new AgentWorkLease(Guid.NewGuid(), 2, AgentWorkKind.Capability, "test",
             JsonSerializer.SerializeToElement(new { }), "test-lease", DateTimeOffset.UtcNow.AddMinutes(3),
             DateTimeOffset.UtcNow.AddMinutes(30), null, null);
         if (succeeds) await fixture.Client.RenewWorkAsync(lease, default);
         else await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Client.RenewWorkAsync(lease, default));
-        Assert.Equal(status == 403 ? 1 : succeeds ? 2 : 3, bodies.Count);
+        var expected = status == 403 ? 1 : succeeds ? succeedAt : 3;
+        Assert.Equal(expected, bodies.Count);
         Assert.All(bodies, body => Assert.Equal(bodies[0], body));
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            fixture.Client.RenewWorkAsync(lease with { LeaseExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1) }, default));
+        Assert.Equal(expected, bodies.Count);
     }
 
     [Theory]
@@ -386,7 +394,7 @@ public sealed class McpAgentRuntimeClientTests
         public override string Version => "1.0.0";
     }
 
-    private sealed class StreamingFixture : IAsyncDisposable
+    internal sealed class StreamingFixture : IAsyncDisposable
     {
         private readonly string _tokenPath;
         private readonly HttpClient _http;
@@ -436,7 +444,7 @@ public sealed class McpAgentRuntimeClientTests
         }
     }
 
-    private sealed class ScriptedHandler(string? streamBody, object? toolResult = null) : HttpMessageHandler
+    internal sealed class ScriptedHandler(string? streamBody, object? toolResult = null) : HttpMessageHandler
     {
         public int NonStreamingCalls { get; private set; }
         public Func<string, string, HttpResponseMessage>? Control { get; set; }
