@@ -13,6 +13,7 @@ public static class PlatformCapabilities
     public const string WorkstreamRead = CapabilityNames.Platform.WorkstreamRead;
     public const string WorkstreamPlanProposeV2 = CapabilityNames.Platform.WorkstreamPlanProposeV2;
     public const string WorkstreamChangePropose = CapabilityNames.Platform.WorkstreamChangePropose;
+    public const string WorkstreamAdvanceLifecycle = CapabilityNames.Platform.WorkstreamAdvanceLifecycle;
     public const string WorkstreamGateRead = CapabilityNames.Platform.WorkstreamGateRead;
     public const string WorkstreamGateSubmit = CapabilityNames.Platform.WorkstreamGateSubmit;
     public const string WorkstreamGateDecide = CapabilityNames.Platform.WorkstreamGateDecide;
@@ -98,7 +99,7 @@ public static class PlatformCapabilities
     {
         BusinessProfileRead, BusinessProfileUpdateExplicit, BusinessProfileProposeUpdate,
         OrganizationSnapshotRead, BusinessPatternSearch, WorkstreamPlanPropose, WorkstreamRead,
-        WorkstreamPlanProposeV2, WorkstreamChangePropose, WorkstreamGateRead, WorkstreamGateSubmit,
+        WorkstreamPlanProposeV2, WorkstreamChangePropose, WorkstreamAdvanceLifecycle, WorkstreamGateRead, WorkstreamGateSubmit,
         WorkstreamGateDecide, PortfolioRead, TeamRosterReadV2, DecisionRequest, DecisionRead, DecisionDecide,
         WorkforceSearch, AgentCatalogCapabilities.Search, WorkforcePlanPropose, FinanceProfileRead,
         FinanceProfileProposeUpdate, BudgetEvaluate, ApprovalPropose, ManagementCycleRead,

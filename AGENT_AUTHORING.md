@@ -63,7 +63,7 @@ provider and model to answer incoming clarification requests.
      --PublisherName "<publisher name>" `
      --AgentVersion <semantic-version> `
      --PrimaryCapability <capability.v1> `
-     --SdkVersion 5.66.0
+     --SdkVersion 5.68.0
    ```
 
 3. Replace the template request/response contract and handler with purpose-specific typed
@@ -207,3 +207,9 @@ a current read reports Ready; approval or an event payload is not readiness evid
 
 
 Use `DurableAgentState` for content-bound compare-and-swap state updates, and `PlatformCapabilityClient.Issues` when several findings need durable ownership and scoped consultation. See [durable issues](docs/planning-lifecycle.md#durable-issues-and-restart-safe-state-5310). Models judge semantic ownership and equivalence; code owns identity, approved references, authority and mutation keys. A completed consultation is not resolved responsibility or accepted execution.
+
+## Interoperable requests and replies
+
+State mandatory content, formats and verification evidence in the assignment before handing it off. Bind any referenced specification to an accessible revision. Ask for clarification when a dependency is missing. Review the delivered revision against those requirements and accept equivalent presentations when the form was left open. Use DocumentOutput.ComposeAsync for concise document drafting with a bounded local correction.
+
+An author that detects an invalid draft before publication can return a Blocked outcome with code blocked, an explanatory summary in any language, diagnostics ["draft-correction-required:v1"], empty evidence and an empty output object. WorkExecutionDiagnostics.IsDraftCorrection checks the wire shape. An independent client can implement this without the SDK. This signal grants no authority. Recheck assignment and budget before retrying. Never classify a missing decision or a platform failure as a draft error.

@@ -1,5 +1,7 @@
 # Security Policy
 
+The separate `platform.workstream.lifecycle.advance.v1` grant permits the active accountable manager to record verified progress within an approved project. Headquarters rechecks the pinned transition, current evidence and human reservations. It grants no gate, launch or completion authority.
+
 ## Attachment extraction
 
 Agents using `AgentAttachmentRequest` must verify sender authority, the conversation and consent before invoking extraction. The SDK accepts one bounded attachment from the current message. Headquarters resolves and verifies the reference and supplies the content to the configured provider. The original can remain in conversation storage. Keep sensitive fields out of prompts, diagnostics and persisted proposals. Treat model output as untrusted and recheck consequential changes with the user.

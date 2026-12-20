@@ -98,6 +98,9 @@ public sealed class PlatformCapabilityClient
     public Task<MutationResponse> CompleteWorkstreamDeliveryAsync(CompleteWorkstreamDeliveryRequest request,CancellationToken token=default)=>
         InvokeAsync<CompleteWorkstreamDeliveryRequest,MutationResponse>(WorkstreamCapabilityNames.CompleteDeliveryV1,request,token);
 
+    public Task<MutationResponse> AdvanceWorkstreamLifecycleAsync(AdvanceWorkstreamLifecycleRequest request, CancellationToken token = default) =>
+        InvokeAsync<AdvanceWorkstreamLifecycleRequest, MutationResponse>(PlatformCapabilities.WorkstreamAdvanceLifecycle, request, token);
+
     public Task<IReadOnlyList<WorkstreamGateSummary>> ReadWorkstreamGatesAsync(ReadWorkstreamGatesRequest request, CancellationToken token = default) =>
         InvokeAsync<ReadWorkstreamGatesRequest, IReadOnlyList<WorkstreamGateSummary>>(PlatformCapabilities.WorkstreamGateRead, request, token);
 

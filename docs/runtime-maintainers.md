@@ -1,5 +1,7 @@
 # Runtime maintainer guide
 
+For `platform.workstream.lifecycle.advance.v1`, resolve the manager from the authenticated installation. A retry must preserve the command key, project and gate revisions and proof. On conflict, refresh the authorized portfolio. Gate and workstream events are discovery hints.
+
 ## Attachment extraction
 
 `AgentAttachmentRequest.ExtractAsync<T>` builds a fresh tool-free request through `PlatformChatClient`. It uses the event's turn, conversation and profile with an opaque media reference. Keep the user prompt free of conversation history. Preserve broker validation of the message, media digest, content type and length. Exercise the contract with `AgentAttachmentRequestTests` and the host's attachment resolution tests.

@@ -53,9 +53,11 @@ public static class ArtifactDeliveryReview
                 Publication identities/status come from the platform, not self-descriptions inherited from an older body.
                 Return {summary,criteria:[{satisfied,evidence}],findings:[]}. One judgment per supplied acceptance criterion,
                 in supplied order. Do not copy identities or criterion text. Code binds them and computes the verdict.
+                Enforce formatting only when explicitly required by this assignment or its referenced specification.
+                Equivalent wording, language and structure are valid unless the assignment requires a particular form.
                 Report only actionable material defects, not extra checklist criteria. Never invent research, tests or approvals.
                 """),
-            new(ChatRole.User, JsonSerializer.Serialize(new { artifactId, revisionId, sha256 = digest, item.Planning, revision.Content,
+            new(ChatRole.User, JsonSerializer.Serialize(new { artifactId, revisionId, sha256 = digest, item.Description, item.Planning, revision.Content,
                 acceptanceCriteria = item.Planning.AcceptanceCriteria, approvedSources, reviewEvidence = assignment.Evidence }, Json))
         };
         var judgment = await AgentModelJson.ReadAsync(reviewing, messages,
