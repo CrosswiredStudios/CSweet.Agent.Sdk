@@ -42,7 +42,7 @@ public sealed class AggregateReviewCorrectionTests
     public async Task ExhaustionIsAnAggregateProcessingFailureAndNeverAnAcceptedVerdict()
     {
         var f = new Fixture(); using var client = new Client((_, _) => Encode(f.Report(true) with { Criteria = [] }));
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Run(client));
+        var error = await Assert.ThrowsAsync<AgentModelJsonException>(() => f.Run(client));
         Assert.Equal(4, client.Calls); Assert.Equal(1, f.EvidenceReads);
         Assert.Contains("C-Sweet aggregate review response invalid", error.Message);
         Assert.Contains("after 3 corrections", error.Message); Assert.Contains("No aggregate review verdict was accepted", error.Message);

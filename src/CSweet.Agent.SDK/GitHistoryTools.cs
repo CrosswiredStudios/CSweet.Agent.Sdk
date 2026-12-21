@@ -77,17 +77,58 @@ public sealed class GitHistoryTools
         options.Tools = [.. (options.Tools ?? []).Concat(Tools()).DistinctBy(t => t.Name)];
     }
 
-    internal IChatClient ReviewClient(IChatClient client) => new ReviewHistoryClient(client, this);
+    internal IChatClient ReviewClient(IChatClient client)
+    {
+        // A single authorized review owns this cache. Do not retain linked tickets across
+        // assignments, retries, or a new authorization, or cache mutable workspace reads.
+        if (assignment.PublicationId is null || assignment.ExpectedTargetSha is null)
+            return new ReviewHistoryClient(client, this);
+        var saved = new Dictionary<GitHistoryQuery, GitHistoryResult>();
+        var insertionOrder = new Queue<GitHistoryQuery>();
+        var gate = new SemaphoreSlim(1, 1);
+        async Task<GitHistoryResult> ReadOnce(GitHistoryQuery query, CancellationToken ct)
+        {
+            query.Validate();
+            var key = query.Operation == "show"
+                ? query with { CommitSha = (query.CommitSha ?? assignment.ExpectedCommitSha).ToLowerInvariant() }
+                : query;
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (saved.TryGetValue(key, out var prior)) return prior;
+                // Only the broker-validated result is reusable. Failed and cancelled reads can retry.
+                var result = await read(query, ct);
+                ct.ThrowIfCancellationRequested();
+                if (saved.Count >= 128) saved.Remove(insertionOrder.Dequeue());
+                saved.Add(key, result);
+                insertionOrder.Enqueue(key);
+                return result;
+            }
+            finally { gate.Release(); }
+        }
+        return new ReviewHistoryClient(client, new GitHistoryTools(assignment, ReadOnce));
+    }
 
     private sealed class ReviewHistoryClient(IChatClient client, GitHistoryTools history)
         : DelegatingChatClient(new FunctionInvokingChatClient(client) { MaximumIterationsPerRequest = 6 })
     {
-        public override Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
+        public override async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
             ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
             var bounded = options?.Clone() ?? new ChatOptions();
             history.Attach(bounded);
-            return base.GetResponseAsync(messages, bounded, cancellationToken);
+            var response = await base.GetResponseAsync(messages, bounded, cancellationToken);
+            // FunctionInvokingChatClient returns the whole exchange. ChatResponse.Text joins
+            // progress narration on tool calls to the answer. Keep only the terminal turn,
+            // never extract a JSON substring or use an earlier answer if the tool loop stopped.
+            var turns = response.Messages;
+            if (turns.Count == 0 || turns[^1].Role != ChatRole.Assistant ||
+                turns[^1].Contents.Any(c => c is FunctionCallContent or FunctionResultContent) ||
+                response.FinishReason == ChatFinishReason.ToolCalls)
+                response.Messages = [];
+            else if (turns.Count > 1 && turns[^2].Role == ChatRole.Tool)
+                response.Messages = [turns[^1]];
+            return response;
         }
     }
 }

@@ -54,9 +54,10 @@ internal static class TechnicalReviewJson
             }
             catch (Exception error) when (error is JsonException or InvalidOperationException)
             {
-                if (attempt == CorrectionLimit) throw new InvalidOperationException($"C-Sweet {reviewKind} response invalid at {operation} after {CorrectionLimit} corrections " +
+                if (attempt == CorrectionLimit) throw new AgentModelJsonException($"C-Sweet {reviewKind} response invalid at {operation} after {CorrectionLimit} corrections " +
                     $"(finish={response.FinishReason?.ToString() ?? "unknown"}, characters={response.Text.Length}): {error.Message} " +
-                    $"No {reviewKind} verdict was accepted. Escalate this review-processing issue to management for C-Sweet code correction; retained source evidence remains available.");
+                    $"No {reviewKind} verdict was accepted. Escalate this review-processing issue to management for C-Sweet code correction; retained source evidence remains available.",
+                    error.Message, attempt + 1);
                 // Keep only the latest invalid response: retries must not accumulate entire 128k responses.
                 messages.Clear();
                 messages.AddRange(originalMessages);

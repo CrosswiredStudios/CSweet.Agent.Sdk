@@ -449,7 +449,7 @@ The typed compute client uses compute.provision/read/list/start/stop/restart/des
 
 `source-control.personal-work.prepare.v1` permits preparation of an owned, actively claimed personal ticket in a private C-Sweet repository. It is a separate installation approval; it does not permit choosing repositories, credentials, refs, merging, or networking.
 
-## On-demand source history (SDK 5.69.0)
+## On-demand source history (SDK 5.69.1)
 
 Declare `GitWorkspaceCapabilities.History` (`git.history.read.v1`) with `modelVisible: false`.
 Workspace and deployment reads also require `GitWorkspaceCapabilities.Inspect`.

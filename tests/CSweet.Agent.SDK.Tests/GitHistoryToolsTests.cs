@@ -9,6 +9,60 @@ public sealed class GitHistoryToolsTests
     private static readonly string Head = new('a', 40);
     private static readonly string Ancestor = new('b', 40);
 
+    [Fact]
+    public async Task Review_reuses_only_successful_identical_reads_inside_one_authorization()
+    {
+        var assignment = new GitHistoryAssignment(Guid.NewGuid(), 3, Head, PublicationId: Guid.NewGuid(),
+            ExpectedTargetSha: new string('c', 40));
+        var reads = new List<GitHistoryQuery>();
+        var history = new GitHistoryTools(assignment, (query, _) =>
+        {
+            reads.Add(query);
+            if (reads.Count == 1) throw new InvalidOperationException("The first read failed.");
+            return Task.FromResult(new GitHistoryResult(Head, query.CommitSha ?? Head, query.Path, [],
+                "Author message", [], "Patch", null, false, []));
+        });
+        var probe = new ToolProbe();
+        var reviewer = history.ReviewClient(probe);
+        await reviewer.GetResponseAsync([new(ChatRole.User, "First section")]);
+        var show = probe.Tools["git_show"];
+        var blame = probe.Tools["git_blame"];
+        var path = new AIFunctionArguments { ["path"] = "game.js" };
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await show.InvokeAsync(path));
+        await show.InvokeAsync(path);
+        await show.InvokeAsync(new() { ["path"] = "game.js", ["commitSha"] = Head.ToUpperInvariant() });
+        await show.InvokeAsync(new() { ["path"] = "game.js", ["offset"] = 64 });
+        await show.InvokeAsync(new() { ["path"] = "Game.js" });
+        await show.InvokeAsync(new() { ["path"] = "game.js", ["commitSha"] = Ancestor });
+        await blame.InvokeAsync(path);
+        await blame.InvokeAsync(new() { ["path"] = "game.js", ["startLine"] = 2 });
+        await blame.InvokeAsync(new() { ["path"] = "game.js", ["lineCount"] = 2 });
+        Assert.Equal(8, reads.Count);
+        await reviewer.GetResponseAsync([new(ChatRole.User, "Another section")]);
+        await probe.Tools["git_show"].InvokeAsync(path);
+        await probe.Tools["git_blame"].InvokeAsync(path);
+        Assert.Equal(8, reads.Count);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await show.InvokeAsync(path, new CancellationToken(true)));
+        await history.ReviewClient(probe).GetResponseAsync([new(ChatRole.User, "New authorization")]);
+        await probe.Tools["git_show"].InvokeAsync(path);
+        Assert.Equal(9, reads.Count);
+    }
+
+    private sealed class ToolProbe : IChatClient
+    {
+        public Dictionary<string, AIFunction> Tools { get; private set; } = [];
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            Tools = options!.Tools!.Cast<AIFunction>().ToDictionary(t => t.Name);
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "{}")));
+        }
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public object? GetService(Type type, object? key = null) => null;
+        public void Dispose() { }
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("workspace")]
     [InlineData("review")]

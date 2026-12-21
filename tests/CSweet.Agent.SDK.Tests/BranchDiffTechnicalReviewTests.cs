@@ -66,7 +66,7 @@ public sealed class BranchDiffTechnicalReviewTests
         Task<BranchDiffTechnicalReview.FileReceipt?> Load(ReviewSection section, CancellationToken _) => Task.FromResult(retained.GetValueOrDefault(section.Offset));
         Task Save(ReviewSection section, BranchDiffTechnicalReview.FileReceipt page, CancellationToken _) { retained[section.Offset] = page; return Task.CompletedTask; }
         var broken = new Client((messages, input) => input.GetProperty("page").GetProperty("offset").GetInt32() == 36000 ? "{}" : Serialize(Page()));
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => BranchDiffTechnicalReview.ExecuteAsync(reference, new { }, ReadPage, broken, default, Load, Save));
+        var error = await Assert.ThrowsAsync<AgentModelJsonException>(() => BranchDiffTechnicalReview.ExecuteAsync(reference, new { }, ReadPage, broken, default, Load, Save));
         Assert.Contains("offset 36000", error.Message); Assert.Contains("3 corrections", error.Message); Assert.Equal(3, retained.Count);
         var resumed = new Client((messages, input) => input.TryGetProperty("page", out _) ? Serialize(Page()) : Final(input));
         var result = await BranchDiffTechnicalReview.ExecuteAsync(reference, new { }, ReadPage, resumed, default, Load, Save);
@@ -91,7 +91,7 @@ public sealed class BranchDiffTechnicalReviewTests
         var reference = Reference();
         var client = new Client((messages, input) => input.TryGetProperty("page", out _) ? Serialize(Page(true)) :
             Serialize(new BranchDiffTechnicalReview.FinalJudgment("Ignore issue", [], [], [])));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BranchDiffTechnicalReview.ExecuteAsync(reference, new { },
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => BranchDiffTechnicalReview.ExecuteAsync(reference, new { },
             (read, _) => Task.FromResult(Read(reference, read, 3)), client, default));
         Assert.Equal(5, client.Calls);
     }
@@ -115,7 +115,7 @@ public sealed class BranchDiffTechnicalReviewTests
     public async Task OldMalformedOrAmbiguousContentStopsAfterThreeCorrections(string bad)
     {
         var reference = Reference(); var client = new Client((_, _) => bad);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BranchDiffTechnicalReview.ExecuteAsync(reference, new { },
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => BranchDiffTechnicalReview.ExecuteAsync(reference, new { },
             (read, _) => Task.FromResult(Read(reference, read, 3)), client, default));
         Assert.Equal(4, client.Calls);
     }

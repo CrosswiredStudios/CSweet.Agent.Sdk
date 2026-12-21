@@ -54,7 +54,7 @@ public sealed class TechnicalReviewRecoveryTests
         Assert.Equal("object", schema.GetProperty("type").GetString());
         Assert.Contains("null", schema.GetProperty("properties").GetProperty("note").GetRawText());
         var invalid = new Client((_, _) => "null");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => TechnicalReviewJson.ReadAsync<NullableReviewNote>(invalid,
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => TechnicalReviewJson.ReadAsync<NullableReviewNote>(invalid,
             [new(ChatRole.User, "Review evidence")], "null review", _ => { }, default));
         Assert.Equal(4, invalid.Calls);
     }
@@ -84,7 +84,7 @@ public sealed class TechnicalReviewRecoveryTests
     public async Task ExhaustionIsAnExplicitPlatformIssueAndDoesNotReturnApproval()
     {
         var client = new Client((_, _) => Encode(Final(16001, 16002)));
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Read(client));
+        var error = await Assert.ThrowsAsync<AgentModelJsonException>(() => Read(client));
         Assert.Equal(4, client.Calls);
         Assert.Contains("after 3 corrections", error.Message);
         Assert.Contains("$.summary", error.Message);
@@ -104,7 +104,7 @@ public sealed class TechnicalReviewRecoveryTests
         Assert.True(Encode(large).Length > 96000);
         var oversized = large with { Criteria = Enumerable.Repeat(large.Criteria[0], 8).ToArray() };
         var rejected = new Client((_, _) => Encode(oversized));
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Read(rejected));
+        var error = await Assert.ThrowsAsync<AgentModelJsonException>(() => Read(rejected));
         Assert.Contains("exceeds 128000 characters", error.Message);
         Assert.Equal(4, rejected.Calls);
     }
