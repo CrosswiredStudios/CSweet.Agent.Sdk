@@ -1,0 +1,60 @@
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+
+namespace CSweet.Agent.SDK;
+
+internal static partial class BranchDiffTechnicalReview
+{
+    private sealed record AdvisoryRuling(bool ConfirmedDefect, bool WithinScope, bool UnresolvedContradiction,
+        string Reason, int? CriterionNumber = null, string? Check = null, bool SeparatelyAssigned = false);
+    private sealed record AdvisoryAudit(IReadOnlyList<AdvisoryRuling> Reviews);
+
+    // Reassess the observations independently of the verdict. Only the SDK can route an outcome.
+    internal static async Task<Decision> ReviewAdvisoriesAsync(Decision decision, string sourceEvidence,
+        bool measured, IChatClient client, CancellationToken ct, bool hasManagerDirection = false)
+    {
+        if (decision.Advisories.Count == 0) return decision;
+        var audit = await TechnicalReviewJson.ReadAsync<AdvisoryAudit>(client, [
+            new(ChatRole.System, "Challenge every proposed advisory independently against the candidate. " + QualityEvidenceReview.Guidance +
+                "Report facts only in advisory order. Return {reviews:[{confirmedDefect,withinScope,unresolvedContradiction,reason,criterionNumber?,check?,separatelyAssigned}]}. " +
+                "Set confirmedDefect true for a demonstrated failure in supported use even if pre-existing, separate, or already assigned elsewhere. Exclude speculative hardening. " +
+                "Independently set withinScope true only if the current obligations cover this issue. Set separatelyAssigned true only for an explicit manager direction covering that separate issue. " +
+                "Set unresolvedContradiction true when observations conflict and an explanation remains unverified. For an in-scope contradiction supply a one-based criterionNumber and focused executable check. " +
+                "Do not treat a plausible timing explanation or a green test as contrary evidence. Cite the specific evidence in each reason. " +
+                "A manager direction may establish separate ownership but cannot waive an unmet obligation."),
+            new(ChatRole.User, JsonSerializer.Serialize(new { decision.Advisories, decision.Criteria, sourceEvidence, hasManagerDirection }, Json))
+        ], "advisory disposition", value =>
+        {
+            if (value.Reviews.Count != decision.Advisories.Count || value.Reviews.Any(r =>
+                string.IsNullOrWhiteSpace(r.Reason) || r.SeparatelyAssigned && !hasManagerDirection ||
+                r.WithinScope && r.UnresolvedContradiction && (r.CriterionNumber is null or < 1 || r.CriterionNumber > decision.Criteria.Count ||
+                    string.IsNullOrWhiteSpace(r.Check) || r.Check.Length > 2048)))
+                throw new InvalidOperationException("Assess each advisory. Separate assignment requires actual manager direction. Give a criterion and check for each in-scope contradiction.");
+        }, ct);
+        string Route(AdvisoryRuling r)
+        {
+            if (!r.ConfirmedDefect && !r.UnresolvedContradiction) return "optional";
+            if (!r.WithinScope) return hasManagerDirection && r.SeparatelyAssigned ? "assigned" : "owner";
+            return r.UnresolvedContradiction ? "verify" : "repair";
+        }
+        var notes = decision.Advisories.Zip(audit.Reviews, (note, ruling) => (note, ruling, route: Route(ruling))).ToArray();
+        var issues = notes.Where(n => n.route is not ("optional" or "assigned")).ToArray();
+        if (issues.Length == 0) return decision;
+        var owner = issues.Where(n => n.route == "owner").Select(n => n.note + " — " + n.ruling.Reason).ToArray();
+        var findings = decision.Findings.Concat(issues.Select(n => n.note + " — " + n.ruling.Reason +
+            (n.route == "verify" ? " Check: " + n.ruling.Check : ""))).Distinct().ToArray();
+        var verify = issues.FirstOrDefault(n => n.route == "verify").ruling;
+        return decision with
+        {
+            Approved = false, Findings = findings, OwnerFindings = owner,
+            Summary = owner.Length > 0 ? "Manager decision required. Assign or explicitly disposition the separate defect. " + owner[0]
+                : "Review found unresolved evidence. " + findings[0],
+            Advisories = notes.Where(n => n.route is "optional" or "assigned").Select(n => n.note).ToArray(),
+            Criteria = decision.Criteria.Select((c, i) =>
+                issues.FirstOrDefault(n => n.ruling.WithinScope && n.ruling.CriterionNumber == i + 1).ruling is { } gap
+                    ? c with { Satisfied = false, Evidence = gap.Reason } : c).ToArray(),
+            VerificationRequest = decision.Approved && !measured && issues.Length == 1 && verify is not null
+                ? new(verify.CriterionNumber!.Value, verify.Reason, verify.Check!) : null
+        };
+    }
+}

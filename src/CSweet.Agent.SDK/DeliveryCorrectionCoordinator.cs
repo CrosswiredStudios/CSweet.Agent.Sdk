@@ -89,7 +89,8 @@ public static partial class DeliveryCorrectionCoordinator
                 correction.SourceItemId is null || i.Id == correction.SourceItemId)).ToArray();
         if (sources.Length == 0)
             throw new InvalidOperationException("The rejected candidate has no available implementation owner. Restore or plan the source task before corrective planning.");
-        if(prepare is not null&&createPlanningClient is not null&&sources.Length>1) {
+        if(prepare is not null&&createPlanningClient is not null && (sources.Length > 1 || correction.SourceItemIds is { Count: > 0 } ||
+            correction.SourceItemId is null && correction.FindingIds.Count > 1)) {
             await PrepareDeclaredRepairsAsync(plan,correction,rejected,acceptance,sources,createPlanningClient,prepare,context,ct);
             return;
         }
@@ -123,8 +124,8 @@ public static partial class DeliveryCorrectionCoordinator
         var key = "delivery-correction:" + correction.Id.ToString("N");
         // Reuse exact original assignments; platform finalization revalidates current employees, grants and independence.
         var author = source.StageAssignments.Single(s => s.StageKey is "development" or "specialist-execution");
-        var requirements = source.Planning.Requirements.Concat(findings.Select(f => $"Correct retained finding {f.Id:D}: {f.Summary}")).ToArray();
-        var criteria = source.Planning.AcceptanceCriteria.Concat(findings.Select(f => $"Finding {f.Id:D} is corrected and independently verified: {f.Summary}")).ToArray();
+        var requirements = source.Planning.Requirements.Concat(findings.DistinctBy(f => f.Summary).Select(f => $"Correct retained finding {f.Id:D}: {f.Summary}")).ToArray();
+        var criteria = source.Planning.AcceptanceCriteria.Concat(findings.DistinctBy(f => f.Summary).Select(f => $"Finding {f.Id:D} is corrected and independently verified: {f.Summary}")).ToArray();
         var planning = source.Planning with { Requirements = requirements, AcceptanceCriteria = criteria, DependencyItemIds = [source.Id] };
         var prepareSteps=code?plan.Scopes.Single(s=>s.Scope==WorkExecutionScopes.Story&&s.ItemId==source.ParentItemId).TicketWorkflow!.Steps:[];
         if(code&&prepareSteps.Any(s=>s.Handler!="completion"))

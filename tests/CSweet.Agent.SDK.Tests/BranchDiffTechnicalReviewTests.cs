@@ -214,6 +214,7 @@ public sealed class BranchDiffTechnicalReviewTests
     {
         var reference = Reference();
         var client = new Client((messages, input) => input.TryGetProperty("page", out _) ? Serialize(Page(true)) :
+            input.TryGetProperty("advisories", out _) ? """{"reviews":[{"confirmedDefect":false,"withinScope":false,"unresolvedContradiction":false,"reason":"Malformed input is explicitly excluded."}]}""" :
             Serialize(new BranchDiffTechnicalReview.FinalJudgment("One defect requires repair.",
                 [new("server.js", "Startup throws", "The entrypoint unconditionally throws.", "Remove the throw.")],
                 [new("advisory", "The proposed malformed input is outside this ticket's supported inputs.", [0])], [])));

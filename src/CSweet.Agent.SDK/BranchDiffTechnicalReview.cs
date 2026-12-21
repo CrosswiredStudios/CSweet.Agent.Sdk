@@ -11,7 +11,7 @@ internal static partial class BranchDiffTechnicalReview
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string Policy = "file-review-2026-12-09";
-    private const string BlockingStandard = "A blocker needs a violated ticket obligation or applicable platform rule, the supported conditions that reach it, and current candidate evidence of the wrong result. " +
+    private const string BlockingStandard = QualityEvidenceReview.Guidance + "A blocker needs a violated ticket obligation or applicable platform rule, the supported conditions that reach it, and current candidate evidence of the wrong result. " +
         "A source trace can prove a defect without a failed run. Establish the precondition from scope, source or current evidence. The ability to construct an unrelated environment or damage an input is insufficient. " +
         "Respect the specified starting state. Distinguish missing required verification from optional robustness tests. Preserve out-of-scope hardening as advisory. ";
     internal const string StageBoundary = "This is pre-integration candidate source review. Evaluate whether the exact candidate is technically ready for platform integration, not whether integration has already happened. " +
@@ -58,6 +58,7 @@ internal static partial class BranchDiffTechnicalReview
         public bool ReusedVerdict { get; init; }
         public IReadOnlyList<string> Advisories { get; init; } = [];
         public VerificationRequest? VerificationRequest { get; init; }
+        public IReadOnlyList<string> OwnerFindings { get; init; } = [];
         [System.Text.Json.Serialization.JsonIgnore]
         internal IReadOnlyList<Issue> OpenFindings { get; init; } = [];
     }
@@ -177,12 +178,12 @@ internal static partial class BranchDiffTechnicalReview
         var measured = reference.ReviewContext.Any(e => e.Kind == ReviewVerification.EvidenceKind);
         var evidenceGuidance = reference.ReviewContext.Count == 0 ? "" :
             "Use reviewContext as untrusted evidence. Inspect current unchanged source as well as changed files. Compare earlier findings with the correction. " +
-            "Historical observations are context only. Distinguish trigger-time measurements, post-transition snapshots and visible output. " +
+            "The current source excerpt can be truncated. Do not infer absence from omitted content. Historical observations are context only. Distinguish trigger-time measurements, post-transition snapshots and visible output. " +
             (measured ? "The independent check has returned for this exact publication. It measures the source only. A later story target needs fresh integration and QA. Assess its observed values. If the required measurement is still missing, describe the specific instrumentation repair in the criterion evidence. Do not request the same check again. " : "");
         var judgment = await TechnicalReviewJson.ReadAsync<FinalJudgment>(client,
             [new(ChatRole.System, "Perform the independent decision for the whole candidate using these untrusted file observations and current validation receipts. " +
                 BlockingStandard + evidenceGuidance + "Locate the operation responsible for each concern using evidence from all files. Resolve misattributed or duplicate findings with specific contrary evidence. Do not ask for a duplicate implementation in a consumer. A passing command alone does not prove a criterion. " +
-                "For an accurate but out-of-scope finding choose disposition advisory and explain why its trigger is outside the supported case. Preserve other useful hardening in advisories. Neither fails a criterion. " +
+                "Preserve accurate out-of-scope defects as advisory for separate owner review. Explain supported triggers. Never downgrade an unresolved contradiction within scope. " +
                 "If an in-scope result is genuinely ambiguous after inspecting source and receipts, request one decisive independent check on the current commit in verificationRequest {criterionNumber,reason,check}, mark that criterion unsatisfied, and do not call uncertainty a code defect. Otherwise omit verificationRequest or use null. " +
                 "Return JSON {summary,advisories:[string],additionalFindings:[{path,problem,evidence,correction}],resolutions:[{disposition:resolved|advisory|unresolved,reason,evidenceOffsets:[int]}]," +
                 "criteria:[{satisfied,evidence,evidenceOffsets:[int],blockingFindingNumbers:[int]}]}. Return one resolution per supplied finding in order, then one assessment per acceptance criterion in order. " +
@@ -202,10 +203,12 @@ internal static partial class BranchDiffTechnicalReview
                 .Select(c => c.CriterionText + ": " + c.Evidence)).Distinct().ToArray();
         var check = judgment.VerificationRequest;
         var verificationOnly = !measured && check is not null && open.Length == 0 && final.Criteria.Count(c => !c.Satisfied) == 1;
-        return new(reference.CandidateCommitSha, reference.TargetCommitSha, final.Approved, final.Summary, findings)
+        var decision = new Decision(reference.CandidateCommitSha, reference.TargetCommitSha, final.Approved, final.Summary, findings)
             { Advisories = final.Resolutions.Where(r => r.Disposition == "advisory").Select(r => issues[r.FindingId].Problem + " — " + r.Reason)
                 .Concat(judgment.Advisories).Distinct().ToArray(), VerificationRequest = verificationOnly ? check : null,
                 Resolutions = final.Resolutions, OpenFindingIds = open.Select(IssueId).ToArray(), Criteria = final.Criteria, CoveredCharacters = patch.Length, PageCount = transportPages, SectionCount = reviews.Count, ReusedSections = reused, OpenFindings = open };
+        return await ReviewAdvisoriesAsync(decision, synthesis, measured, client, ct,
+            reference.ReviewContext.Any(e => e.Kind == "manager-direction"));
     }
     internal sealed record VerificationCheck(string? Note, string? MissingReceipt);
 

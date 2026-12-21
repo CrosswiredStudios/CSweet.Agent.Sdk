@@ -21,13 +21,12 @@ public static class DeliveryTaskTechnicalReview
             item.StageAssignments.Where(x => x.StageKey is "development" or "specialist-execution").Any(x => x.AgentInstallationId.ToString() == context.InstallationId))
             throw new InvalidOperationException("Technical Review requires the current independent reviewer and authorized code delivery.");
         var candidate = await context.Platform.SourceControl.ReviewMergeAsync(new(item.Id, assignment.AssignmentRevision,
-            $"task-review:{assignment.StageExecutionId:N}:{assignment.AttemptId:N}") { IncludePatch = false, IncludeSourceContext = assignment.Traversal > 0 ||
-                assignment.Evidence?.Any(e => e.Kind == ReviewVerification.EvidenceKind) == true }, ct);
+            $"task-review:{assignment.StageExecutionId:N}:{assignment.AttemptId:N}") { IncludePatch = false, IncludeSourceContext = true }, ct);
         if (candidate.TargetBranch != item.Delivery.BaseBranch || candidate.TargetCommitSha is not { Length: 40 or 64 } ||
             candidate.CandidateCommitSha.Length is not (40 or 64))
             throw new InvalidOperationException("The review must include the exact source, authorized story target and reviewable patch.");
         var reviewContext = (assignment.Evidence ?? []).Where(e => e.Kind is ReviewVerification.HistoryKind
-            or ReviewVerification.SourceKind or ReviewVerification.EvidenceKind).ToArray();
+            or ReviewVerification.SourceKind or ReviewVerification.EvidenceKind or "manager-direction" or WorkInputRequest.EvidenceKind).ToArray();
         foreach (var evidence in reviewContext.Where(e => e.Kind == ReviewVerification.EvidenceKind))
         {
             var measurement = JsonSerializer.Deserialize<ReviewMeasurement>(evidence.Value, Json);
@@ -47,7 +46,7 @@ public static class DeliveryTaskTechnicalReview
             context.InstallationId, item.Planning, item.Delivery, candidate.RepositoryId,
             candidate.TargetBranch, candidate.TargetCommitSha }, Json));
         string Key(ReviewSection section) =>
-            $"task-file:{item.Id:N}:{BranchDiffTechnicalReview.Hash(scope + ":" + section.CacheKey)}";
+            $"task-file:{item.Id:N}:{BranchDiffTechnicalReview.Hash(scope + ":evidence-v2:" + section.CacheKey)}";
         async Task<BranchDiffTechnicalReview.FileReceipt?> Load(ReviewSection section, CancellationToken token)
         {
             var state = await context.Platform.ReadOperatingStateAsync<BranchDiffTechnicalReview.FileReceipt>(Key(section), token);
@@ -74,7 +73,7 @@ public static class DeliveryTaskTechnicalReview
             if (JsonSerializer.Serialize(accepted, Json) != JsonSerializer.Serialize(receipt, Json))
                 throw new InvalidOperationException("A concurrent review retained different file evidence; resume from the accepted ledger.");
         }
-        var candidateFingerprint = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { scope, assignment.AssignmentRevision,
+        var candidateFingerprint = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { policy = "evidence-v2", scope, assignment.AssignmentRevision,
             candidate.PublicationId, candidate.SourceBranch, candidate.CandidateCommitSha, candidate.PatchDigest, candidate.ChangedFiles,
             candidate.RemovedFiles, candidate.ImplementationEvidence, reviewContext }, Json));
         var historyKey = $"task-review-open:{item.Id:N}:{scope}";
@@ -134,6 +133,12 @@ public static class DeliveryTaskTechnicalReview
         // accepted report in Output; this explicitly marked preview is presentation only.
         const string suffix = "… [Full review summary is retained in output.summary.]";
         var summary = result.Summary.Length <= 4096 ? result.Summary : result.Summary[..(4096 - suffix.Length)] + suffix;
+        if (result.OwnerFindings.Count > 0)
+            return new(assignment.StageExecutionId, assignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
+                summary, JsonSerializer.SerializeToElement(result, Json),
+                [new("commit", "Candidate awaiting owner direction", result.SourceCommitSha),
+                 new("target-commit", "Reviewed target", result.TargetCommitSha)],
+                [WorkExecutionDiagnostics.DecisionRequired, .. result.Findings]);
         if (result.VerificationRequest is { } verification)
             return new(assignment.StageExecutionId, assignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
                 $"Independent reviewer needs verification for criterion {verification.CriterionNumber}: {verification.Check}",

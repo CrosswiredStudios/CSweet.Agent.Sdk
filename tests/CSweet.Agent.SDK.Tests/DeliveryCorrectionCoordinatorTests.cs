@@ -6,6 +6,48 @@ namespace CSweet.Agent.SDK.Tests;
 
 public sealed class DeliveryCorrectionCoordinatorTests
 {
+    [EvidencePolicyTests.LocalFact, Trait("Category","LocalInference")]
+    public async Task Live_planning_groups_same_failure_and_keeps_distinct_repairs()
+    {
+        var f = new Fixture();
+        var plan = f.Plans[0];
+        var reports = new[] { "Scaffold starts with a blank page on clean launch", "Clean first launch of scaffold shows no content", "Scaffold verification script imports an untracked helper" }
+            .Select((summary, i) => plan.Findings[0] with { Id = new Guid(i + 1, 0, 0, new byte[8]), Summary = summary }).ToArray();
+        f.Plans[0] = plan with { Findings = reports, Corrections = [plan.Corrections[0] with { FindingIds = reports.Select(x => x.Id).ToArray() }] };
+        var prepared = new List<WorkCorrectionPreparation>();
+        await DeliveryCorrectionCoordinator.ReconcileProjectAsync(f.Project, f.Context(), () => new EvidencePolicyTests.Inference(),
+            (request, _) => { prepared.Add(request); return Task.CompletedTask; }, default);
+        Assert.True(prepared.Count == 1 && prepared[0].TaskIds.Count == 1, f.Plans[0].Corrections[0].WaitingReason);
+        var task = f.Created.Values.Single(x => x.Id == Assert.Single(prepared[0].TaskIds));
+        Assert.Equal(f.Source.Planning!.AcceptanceCriteria.Count + 2, task.Planning!.AcceptanceCriteria.Count);
+        Assert.Contains(task.Planning.AcceptanceCriteria, c => c.Contains("untracked helper"));
+    }
+
+    [Fact]
+    public async Task Equivalent_findings_preserve_ids_without_repeating_acceptance_criteria()
+    {
+        var f = new Fixture();
+        var plan = f.Plans[0];
+        var reports = new[] { "Displayed amount stale after refund", "Refund leaves the old amount visible", "Refund sent twice" }
+            .Select((summary, i) => plan.Findings[0] with { Id = new Guid(i + 1, 0, 0, new byte[8]), Summary = summary }).ToArray();
+        f.Plans[0] = plan with { Findings = reports, Corrections = [plan.Corrections[0] with { FindingIds = reports.Select(x => x.Id).ToArray() }] };
+        using var client = new SelectionClient("""
+            {"equivalentGroups":[[0,1]]}
+            """);
+        var prepared = new List<WorkCorrectionPreparation>();
+        Task Prepare(WorkCorrectionPreparation request, CancellationToken _) { prepared.Add(request); return Task.CompletedTask; }
+        await DeliveryCorrectionCoordinator.ReconcileProjectAsync(f.Project, f.Context(), () => client, Prepare, default);
+        var id = Assert.Single(Assert.Single(prepared).TaskIds);
+        var task = f.Created.Values.Single(x => x.Id == id);
+        Assert.Equal(f.Source.Planning!.AcceptanceCriteria.Count + 2, task.Planning!.AcceptanceCriteria.Count);
+        Assert.Equal(3, f.Plans[0].Corrections[0].FindingIds.Count);
+        await DeliveryCorrectionCoordinator.ReconcileProjectAsync(f.Project, f.Context(), () => throw new InvalidOperationException(), Prepare, default);
+        Assert.Equal(3, f.Created.Count);
+        Assert.Equal(id, Assert.Single(prepared.Last().TaskIds));
+        Assert.Throws<AgentModelJsonException>(() => DeliveryCorrectionCoordinator.Representatives([0,1,2], [[0,1],[1,2]]));
+        Assert.Throws<AgentModelJsonException>(() => DeliveryCorrectionCoordinator.Representatives([0,1], [[0,2]]));
+    }
+
     [Fact]
     public async Task SeveralSourcesUseIndexedJudgmentsAndOneRetainedWorkflowWithNormalSprintPreparation()
     {
