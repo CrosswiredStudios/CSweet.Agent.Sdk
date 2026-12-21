@@ -60,6 +60,12 @@ Snapshot transfer requires the sync declaration plus existing preparation/public
 
 SDK 3.46.1 accepts `LifetimeSeconds: 0` for compute retained until the requester calls `DestroyAsync` with the current generation and a stable idempotency key. The broker must explicitly grant this lifetime. A positive duration continues to request timed expiry. `LeaseExpiresAt == DateTimeOffset.MaxValue` means until released. Compute retention grants do not imply network access; publishing still requires an explicit instance-specific grant. Do not destroy a delivered test instance merely because its build task completed: retain it until the user is done testing.
 
+## Release source transfer (5.69.3)
+
+`DeliveryComputeTest` uses the existing `browser-build-archive-v1` compute input. The SDK pages authorized evidence and checks the full ZIP digest. Each transfer operation stages up to 16 MiB as content-addressed 64 KiB parts. Larger candidates use additional operations. The provider stores segments as opaque bytes. Only an ordered list of verified digests goes into the assembly command. The guest checks each segment, the total length and SHA-256, then atomically replaces the source ZIP. Validation checks it again before extraction.
+
+A retained transfer includes its expected environment generation, commit, segment digest, length, current offset and stable submission key. A lost response reuses the same operation. A missing feature causes a durable wait. Keep existing command receipts when upgrading an active run. The SDK still materializes the candidate ZIP in memory and extraction requires enough guest disk space.
+
 ## Compute test readiness (3.64.1)
 
 DeliveryComputeTest supports compute-test release bindings without certified packaging. It discovers application-managed project compute options and selects a compatible Docker or static recipe from the immutable source archive. All commands execute inside owned guest compute through existing grants. Source hash, exact command, exit status, HTTP marker, environment generation and provider URL receipts are validated by the platform. Pending operations and authority/setup waits retain durable state; wake hints and five-minute bounded discovery resume progress. Unknown results never authorize replacement command keys. Independent QA and technical review remain required. No host shell, provider credential, automatic network grant or public deployment is added.

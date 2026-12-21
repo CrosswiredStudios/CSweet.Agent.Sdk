@@ -18,7 +18,8 @@ public static partial class DeliveryComputeTest
         Guid? ValidationId = null, Guid? PublicationId = null, long Generation = 0,
         string? Mode = null, long? PublicationExpectedGeneration = null,
         int ArchiveRestarts = 0, string? PreviousArchiveHash = null, Guid? RestoreId = null, bool? Networked = null,
-        int EnvironmentAttempt = 0, string? RestoreJob = null, bool RestoreStarted = false);
+        int EnvironmentAttempt = 0, string? RestoreJob = null, bool RestoreStarted = false,
+        int TransferredBytes = 0, ComputeBuildArchiveReceipt? PendingTransfer = null, SourceManifest? Manifest = null);
     internal static async Task<AgentWorkResult> ExecuteAuthorizedAsync(WorkExecutionAssignment assignment,
         WorkDeliveryPlanResponse plan, AgentRuntimeContext context, CancellationToken ct)
     {
@@ -44,14 +45,16 @@ public static partial class DeliveryComputeTest
                 WorkExecutionDispositions.Completed, "awaiting-compute", reason,
                 JsonSerializer.SerializeToElement(new WorkDeliveryComputePending(candidate.Digest, operations,
                     DateTimeOffset.UtcNow.AddMinutes(5)), Json), [], []));
+        WorkDeliveryEvidenceResponse? snapshot = null;
         async Task<WorkDeliveryEvidenceResponse> Snapshot()
         {
+            if (snapshot is not null) return snapshot;
             var evidence = await context.Platform.Work.ReadDeliveryEvidenceAsync(new(plan.Id, assignment.ExecutionId, repository.RepositoryId), ct);
             if (evidence.Candidate.Digest != candidate.Digest || evidence.CommitSha != repository.CandidateCommitSha ||
-                evidence.Archive is not { Length: > 0 and <= 16777216 } archive ||
+                evidence.Archive is not { Length: > 0 } archive ||
                 Convert.ToHexStringLower(SHA256.HashData(archive)) != evidence.ArchiveSha256)
                 throw new InvalidOperationException("The authorized source snapshot is not the exact assigned candidate.");
-            return evidence;
+            return snapshot = evidence;
         }
         try
         {
@@ -90,11 +93,13 @@ public static partial class DeliveryComputeTest
                 state = state with { EnvironmentId = environment.Id };
                 await Save();
             }
+            if (state.EnvironmentId is null && !options.Features.Contains("browser-build-archive-v1"))
+                return Wait("The project needs a compute provider with resumable archive input.");
             if (state.EnvironmentId is null) await Provision();
             var current = await context.Platform.Compute.ReadAsync(state.EnvironmentId!.Value, ct);
             // Failed provisioning may trigger platform-owned teardown and advance the cursor.
             // Only confirmed destruction, before any guest command, permits a new stable attempt.
-            while (current.State == "destroyed" && state.Step == 0 && state.Offset == 0 && state.Pending is null && state.EnvironmentAttempt < 3)
+            while (current.State == "destroyed" && state.Step == 0 && state.Offset == 0 && state.Pending is null && state.PendingTransfer is null && state.EnvironmentAttempt < 3)
             {
                 state = state with { EnvironmentId = null, Generation = 0, EnvironmentAttempt = state.EnvironmentAttempt + 1 };
                 await Save(); await Provision();
@@ -109,6 +114,41 @@ public static partial class DeliveryComputeTest
                 current = await context.Platform.Compute.StartIfStoppedAsync(current, ct);
                 if (current.State != "ready") return Wait("Waiting for the project test workspace to start.");
                 state = state with { Generation = current.Generation };
+                await Save();
+            }
+            async Task<ComputeOperation> SubmitTransfer(ComputeBuildArchiveReceipt terms)
+            {
+                if (terms != state.Manifest?.At(repository.CandidateCommitSha, state.TransferredBytes))
+                    throw new InvalidDataException("The retained transfer is for a different source archive.");
+                ReadOnlyMemory<byte> segment = snapshot?.Archive is { } source && snapshot.ArchiveSha256 == state.ArchiveHash
+                    ? source.AsMemory(state.TransferredBytes, terms.Length)
+                    : await ReadSegmentAsync(context, new(plan.Id, assignment.ExecutionId, repository.RepositoryId),
+                        candidate.Digest, state, terms, ct);
+                if (Convert.ToHexStringLower(SHA256.HashData(segment.Span)) != terms.BuildSha256)
+                    throw new InvalidDataException("The authorized segment differs from its source manifest.");
+                return await context.Platform.Compute.UploadBuildAsync(current.Id, state.Generation, terms.SourceCommitSha,
+                    segment, $"{key}:source:{state.Step}", ct);
+            }
+            if (state.PendingTransfer is { } transfer)
+            {
+                if (transfer != state.Manifest?.At(repository.CandidateCommitSha, state.TransferredBytes))
+                    throw new InvalidDataException("The pending transfer differs from its pinned source manifest.");
+                // A lost response reuses the persisted submission key. A known dispatch is only read.
+                var operation = state.OperationId is { } known
+                    ? await context.Platform.Compute.ReadOperationAsync(known, ct)
+                    : await SubmitTransfer(transfer);
+                RequireTransfer(operation, current.Id, state.Generation, state.OperationId);
+                if (state.OperationId is null) { state = state with { OperationId = operation.Id }; await Save(); }
+                current = await context.Platform.Compute.ReadAsync(current.Id, ct);
+                if (current.Generation != operation.Generation)
+                    throw new InvalidOperationException("The source transfer generation is no longer current.");
+                if (operation.Status is "Pending" or "Dispatching")
+                    return Wait("Waiting for the source archive transfer.", operation.Id);
+                if (operation.Status != "Completed" || operation.Result is not { ErrorCode: null, BuildArchive: { } receipt } ||
+                    receipt != transfer || receipt.SourceCommitSha != repository.CandidateCommitSha)
+                    throw new InvalidDataException("The provider did not confirm the exact source archive transfer.");
+                state = state with { TransferredBytes = checked(state.TransferredBytes + transfer.Length),
+                    Step = state.Step + 1, Generation = operation.Generation, PendingTransfer = null, OperationId = null };
                 await Save();
             }
             if (state.Pending is { } pending)
@@ -214,34 +254,54 @@ public static partial class DeliveryComputeTest
             if (current.State != "ready") return Wait("Waiting for project test compute: " + (current.FailureCode ?? current.State));
             if (state.ValidationId is null)
             {
-                var evidence = await Snapshot(); var archive = evidence.Archive!;
-                if (state.ArchiveHash is not null && state.ArchiveHash != evidence.ArchiveSha256)
+                // After assembly, recheck the authorized snapshot before validation. During a
+                // transfer the pinned manifest is enough to read only the missing segment.
+                byte[]? archive = null;
+                if (state.Manifest is null || state.Offset == state.Manifest.Length)
                 {
-                    // Old source serializers stamped download time into ZIP headers.
-                    // Only a completed upload phase may restart, once, before any
-                    // validation/publication command. Keep Step so request keys and
-                    // old receipts are never overwritten or replayed with new bytes.
-                    if (state.ArchiveRestarts != 0 || state.Pending is not null || state.ValidationId is not null ||
-                        state.PublicationId is not null || state.PublicationExpectedGeneration is not null)
-                        throw new InvalidOperationException("The immutable source archive changed repeatedly or after validation; inspect retained operations.");
-                    state = state with { Offset = 0, PreviousArchiveHash = state.ArchiveHash,
-                        ArchiveHash = evidence.ArchiveSha256, ArchiveRestarts = 1 };
-                    await Save();
+                    var evidence = await Snapshot(); archive = evidence.Archive!;
+                    if (state.ArchiveHash is not null && state.ArchiveHash != evidence.ArchiveSha256)
+                    {
+                        // Old source serializers stamped download time into ZIP headers.
+                        // Only a completed upload phase may restart, once, before any
+                        // validation/publication command. Keep Step so request keys and
+                        // old receipts are never overwritten or replayed with new bytes.
+                        if (state.ArchiveRestarts != 0 || state.Pending is not null || state.ValidationId is not null ||
+                            state.PublicationId is not null || state.PublicationExpectedGeneration is not null)
+                            throw new InvalidOperationException("The immutable source archive changed repeatedly or after validation; inspect retained operations.");
+                        state = state with { Offset = 0, TransferredBytes = 0, Manifest = null, PreviousArchiveHash = state.ArchiveHash,
+                            ArchiveHash = evidence.ArchiveSha256, ArchiveRestarts = 1 };
+                        await Save();
+                    }
+                    var mode = SelectMode(archive, options);
+                    if (state.Mode is not null && state.Mode != mode) throw new InvalidOperationException("The selected compute recipe changed.");
+                    state = state with { ArchiveHash = evidence.ArchiveSha256, Mode = mode,
+                        Manifest = state.Offset < archive.Length ? SourceManifest.Create(archive) : null };
                 }
-                var mode = SelectMode(archive, options);
-                if (state.Mode is not null && state.Mode != mode) throw new InvalidOperationException("The selected compute recipe changed.");
-                state = state with { ArchiveHash = evidence.ArchiveSha256, Mode = mode };
                 var root = $"/var/lib/csweet-compute/work/review-{repository.RepositoryId:N}-{candidate.Digest[..16]}";
                 string script; string step; int offset;
-                if (state.Offset < archive.Length)
+                if (state.Manifest is { } manifest)
                 {
-                    var count = Math.Min(12000, archive.Length - state.Offset);
-                    script = $"set -eu\nmkdir -p {root}\nprintf '%s' '{Convert.ToBase64String(archive, state.Offset, count)}' | base64 -d | dd of={root}/source.zip bs=1 seek={state.Offset} conv=notrunc status=none\n";
-                    step = "upload"; offset = state.Offset + count;
+                    if (state.TransferredBytes < manifest.Length)
+                    {
+                        if (!options.Features.Contains("browser-build-archive-v1"))
+                            return Wait("The project needs a compute provider with resumable archive input.");
+                        var terms = manifest.At(repository.CandidateCommitSha, state.TransferredBytes);
+                        state = state with { PendingTransfer = terms };
+                        await Save();
+                        var transferOperation = await SubmitTransfer(terms);
+                        RequireTransfer(transferOperation, current.Id, state.Generation, null);
+                        state = state with { OperationId = transferOperation.Id }; await Save();
+                        return Wait("Transferring the verified source archive.", transferOperation.Id);
+                    }
+                    if (state.TransferredBytes != manifest.Length)
+                        throw new InvalidDataException("Source transfer length differs from the candidate.");
+                    script = AssembleSource(root, manifest, state.ArchiveHash!);
+                    step = "assemble"; offset = manifest.Length;
                 }
-                else if (mode == "node" && state.RestoreId is null)
+                else if (state.Mode == "node" && state.RestoreId is null)
                 {
-                    var lockfile=DeliveryNodeDependencies.LockfileHash(archive);
+                    var lockfile=DeliveryNodeDependencies.LockfileHash(archive!);
                     if(state.Networked==true) {
                         state=state with {RestoreJob=state.RestoreJob??NetworkRestoreJobKey(key)};await Save();
                         script=state.RestoreStarted?ObserveNetworkRestoreScript(root,state.ArchiveHash!,lockfile,state.RestoreJob):
@@ -250,18 +310,18 @@ public static partial class DeliveryComputeTest
                     } else {script=RestoreScript(root,state.ArchiveHash!,lockfile);step="restore";}
                     offset=state.Offset;
                 }
-                else { script = ValidationScript(root, repository, state.ArchiveHash!, mode, plan.Id); step = "validate"; offset = state.Offset; }
+                else { script = ValidationScript(root, repository, state.ArchiveHash!, state.Mode!, plan.Id); step = "validate"; offset = state.Offset; }
                 var requestId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{key}:{state.Step}")).AsSpan(0,16));
                 var request = new ExecuteComputeCommandRequest(current.Id, state.Generation, $"{key}:cmd:{state.Step}",
                     new(requestId, "/bin/sh", "/var/lib/csweet-compute/work", ["-c", script]),
-                    step == "restore" && state.Networked != true ? DeliveryNodeDependencies.Read(archive) : null);
+                    step == "restore" && state.Networked != true ? DeliveryNodeDependencies.Read(archive!) : null);
                 state = state with { Pending = request, PendingStage = step, NextOffset = offset };
                 await Save();
                 var submitted = await context.Platform.Compute.ExecuteAsync(request, ct);
                 if (submitted.EnvironmentId != current.Id || submitted.Generation != checked(request.ExpectedGeneration + 1))
                     throw new InvalidOperationException("The submitted compute receipt does not match the retained request.");
                 state = state with { OperationId = submitted.Id }; await Save();
-                return Wait(step == "upload" ? "Transferring exact candidate source to team test compute." :
+                return Wait(step == "assemble" ? "Verifying the complete source archive on test compute." :
                     "Building and checking the candidate HTTP application.", submitted.Id);
             }
             // Save exact publication terms before the external submission.
@@ -340,8 +400,8 @@ public static partial class DeliveryComputeTest
     public static string? TrySelectMode(byte[] archive, ComputeDefaults options)
     {
         using var zip = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
-        if (zip.Entries.Count > 4096 || zip.Entries.Sum(x => x.Length) > 16777216)
-            throw new InvalidDataException("The test source exceeds compute transfer limits.");
+        if (zip.Entries.Count > 4096)
+            throw new InvalidDataException("The test source exceeds the compute entry count guard.");
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in zip.Entries)
             if (!names.Add(entry.FullName) || entry.FullName.StartsWith('/') || entry.FullName.Contains('\\') || entry.FullName.Contains(':') ||
@@ -395,7 +455,7 @@ printf '%s  source.zip\n' '{archiveHash}' | sha256sum -c -
 import zipfile, pathlib, stat
 root=pathlib.Path('source')
 with zipfile.ZipFile('source.zip') as z:
- if len(z.infolist())>4096 or sum(x.file_size for x in z.infolist())>16777216: raise ValueError('source limit')
+ if len(z.infolist())>4096 or sum(x.file_size for x in z.infolist())>__import__('shutil').disk_usage('.').free: raise ValueError('source limit')
  for e in z.infolist():
   p=pathlib.PurePosixPath(e.filename)
   if p.is_absolute() or any(x in ('.','..','.git') for x in e.filename.split('/')) or '\\' in e.filename or ':' in e.filename or stat.S_ISLNK(e.external_attr>>16): raise ValueError('unsafe source')
@@ -438,7 +498,7 @@ printf '%s  source.zip\n' '{archiveHash}' | sha256sum -c -
 /usr/bin/python3 - <<'PY'
 import zipfile,pathlib,stat
 with zipfile.ZipFile('source.zip') as z:
- if len(z.infolist())>4096 or sum(e.file_size for e in z.infolist())>16777216: raise ValueError('source limit')
+ if len(z.infolist())>4096 or sum(e.file_size for e in z.infolist())>__import__('shutil').disk_usage('.').free: raise ValueError('source limit')
  for e in z.infolist():
   p=pathlib.PurePosixPath(e.filename)
   if p.is_absolute() or any(x in ('.','..','.git') for x in e.filename.split('/')) or '\\' in e.filename or ':' in e.filename or stat.S_ISLNK(e.external_attr>>16): raise ValueError('unsafe source')

@@ -186,6 +186,12 @@ cancels work through `AgentRuntimeWorker.RenewLeaseAsync`; denied, expired or re
 authority is not recovered by retry. Cancellation interrupts the backoff. Arbitrary
 capability mutations and session token rotation remain outside this replay policy.
 
+## Aggregate evidence and source transfers (SDK 5.69.3)
+
+`SharedObservation.Consolidate` groups only single, complete generated Markdown observation blocks with matching lengths and SHA-256. The reviewer inspects one full copy, each distinct prefix and suffix, and the mapping for every duplicate. Unmarked, ambiguous and changed inputs retain ordinary coverage. `AggregateSourceReview` uses a distinct checkpoint policy for consolidated partitions. Original artifacts are unchanged.
+
+`PlatformWorkClient.ReadDeliveryEvidenceAsync` verifies contiguous archive pages from Work Management 5.29.0 and accepts an older host's complete response. See [compute](compute.md) for the independent resumable transfer to the guest.
+
 ## Release build-readiness (SDK 3.64.1)
 
 `CSweetAgentBase.ExecuteCapabilityAsync` routes V2 aggregate work and the explicit

@@ -38,8 +38,35 @@ public sealed class PlatformWorkClient
         InvokeAsync<DecideWorkDeliveryAcceptanceRequest, WorkDeliveryPlanResponse>(WorkDeliveryCapabilities.Accept, request, ct);
     public Task<WorkDeliveryPlanResponse> RecoverDeliveryAsync(RecoverWorkDeliveryRequest request, CancellationToken ct = default) =>
         InvokeAsync<RecoverWorkDeliveryRequest, WorkDeliveryPlanResponse>(WorkDeliveryCapabilities.Recover, request, ct);
-    public Task<WorkDeliveryEvidenceResponse> ReadDeliveryEvidenceAsync(ReadWorkDeliveryEvidenceRequest request, CancellationToken ct = default) =>
-        InvokeAsync<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(WorkDeliveryCapabilities.Evidence, request, ct);
+    public async Task<WorkDeliveryEvidenceResponse> ReadDeliveryEvidenceAsync(ReadWorkDeliveryEvidenceRequest request, CancellationToken ct = default)
+    {
+        Task<WorkDeliveryEvidenceResponse> Read(ReadWorkDeliveryEvidenceRequest page) =>
+            InvokeAsync<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(WorkDeliveryCapabilities.Evidence, page, ct);
+        if (request.RepositoryId is null || request.ArchiveOffset.HasValue) return await Read(request);
+        var first = await Read(request with { ArchiveOffset = 0 });
+        if (first.ArchiveLength is null && first.ArchiveOffset is null) return first;
+        if (first.ArchiveLength is not > 0 || first.ArchiveSha256 is not { Length: 64 } ||
+            string.IsNullOrWhiteSpace(first.CommitSha))
+            throw new InvalidDataException("Missing archive identity or length.");
+        using var stream = new MemoryStream();
+        var page = first;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (page.ArchiveOffset != stream.Length || page.ArchiveLength != first.ArchiveLength ||
+                page.Candidate.Digest != first.Candidate.Digest || page.CommitSha != first.CommitSha ||
+                page.ArchiveSha256 != first.ArchiveSha256 || page.Archive is not { Length: > 0 } part ||
+                stream.Length + part.Length > first.ArchiveLength.Value)
+                throw new InvalidDataException("The authorized archive changed or a page is missing.");
+            stream.Write(part);
+            if (stream.Length == first.ArchiveLength.Value) break;
+            page = await Read(request with { ArchiveOffset = checked((int)stream.Length) });
+        }
+        var bytes = stream.Length == stream.Capacity ? stream.GetBuffer() : stream.ToArray();
+        if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)) != first.ArchiveSha256)
+            throw new InvalidDataException("The assembled archive digest differs from the authorized source.");
+        return first with { Archive = bytes, ArchiveOffset = null, ArchiveLength = null };
+    }
     public Task<WorkDeliveryPlanResponse> CompleteDeliveryReviewAsync(CompleteWorkDeliveryReviewRequest request, CancellationToken ct = default) =>
         InvokeAsync<CompleteWorkDeliveryReviewRequest, WorkDeliveryPlanResponse>(WorkDeliveryCapabilities.Review, request, ct);
 

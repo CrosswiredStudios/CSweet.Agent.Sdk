@@ -18,7 +18,7 @@ public sealed class DeliveryComputeTestTests
         return buffer.ToArray();
     }
     private static ComputeDefaults Options(Guid project) => new("Ready", project, "linux-test", null)
-    { Features = ["guest-execution","python","docker-apps-v1"], CachedImages = ["csweet/python:3.12","csweet/node:22"],
+    { Features = ["guest-execution","python","docker-apps-v1","browser-build-archive-v1"], CachedImages = ["csweet/python:3.12","csweet/node:22"],
       LinkReachability = "local-machine", MaximumLifetimeSeconds = 3600 };
 
     [Theory]
@@ -81,6 +81,12 @@ public sealed class DeliveryComputeTestTests
 
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("success","approved")]
+    [InlineData("lost-large-transfer","approved")]
+    [InlineData("changed-later-segment","changes_requested")]
+    [InlineData("lost-transfer-response","approved")]
+    [InlineData("bad-transfer-receipt","changes_requested")]
+    [InlineData("changed-page","changes_requested")]
+    [InlineData("missing-archive-provider","awaiting-compute")]
     [InlineData("unknown","changes_requested")]
     [InlineData("wrong-generation","changes_requested")]
     [InlineData("denied","awaiting-compute")]
@@ -135,7 +141,20 @@ public sealed class DeliveryComputeTestTests
         var office = condition == "node-office-restore";
         var networked = node && !office;
         var source = node ? NodeArchive(withTest:!condition.StartsWith("node-legacy-",StringComparison.Ordinal) || condition=="node-legacy-defined-test") : Archive("index.html"); var hash = Convert.ToHexStringLower(SHA256.HashData(source));
+        if (condition is "lost-large-transfer" or "changed-later-segment")
+        {
+            using var buffer = new MemoryStream();
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+            {
+                using var entry = zip.CreateEntry("index.html", CompressionLevel.NoCompression).Open();
+                entry.Write(new byte[16 * 1024 * 1024 + 8192]);
+            }
+            source = buffer.ToArray();
+            hash = Convert.ToHexStringLower(SHA256.HashData(source));
+        }
         AgentOperatingStateResponse? state = null;
+        var staged = new Dictionary<string,AgentOperatingStateResponse>();
+        var transfers = new Dictionary<string,ComputeBuildArchiveInput>();
         var environment = new ComputeEnvironment(Guid.NewGuid(),1,1,"running","ready","ephemeral",DateTimeOffset.UtcNow,DateTimeOffset.UtcNow.AddHours(1),null);
         var receipts = new Dictionary<Guid,ComputeOperation>();
         var requests = new Dictionary<string,ExecuteComputeCommandRequest>();
@@ -144,13 +163,23 @@ public sealed class DeliveryComputeTestTests
         var lost = false;
         var deniedRestore = false;
         var archiveMutations = 0;
+        var resumedOffsets = new List<int>();
         var provisions = 0;
         var runtime = new AgentTestRuntime()
             .RegisterCapability<ReadWorkDeliveryPlansRequest,IReadOnlyList<WorkDeliveryPlanResponse>>(WorkDeliveryCapabilities.Read,(_,_) => Task.FromResult<IReadOnlyList<WorkDeliveryPlanResponse>>([plan]))
             .RegisterCapability<AgentOperatingStateReadRequest,AgentOperatingStateReadResponse>(PlatformCapabilities.AgentOperatingStateRead,
-                (_,_) => Task.FromResult(new AgentOperatingStateReadResponse(state)))
+                (r,_) => Task.FromResult(new AgentOperatingStateReadResponse(r.StateKey.StartsWith("compute-build:")
+                    ? staged.GetValueOrDefault(r.StateKey) : state)))
             .RegisterCapability<AgentOperatingStateWriteRequest,AgentOperatingStateResponse>(PlatformCapabilities.AgentOperatingStateWrite,
-                (r,_) => { Assert.Equal(state?.Revision,r.ExpectedRevision); var now=DateTimeOffset.UtcNow;
+                (r,_) => { var now=DateTimeOffset.UtcNow;
+                    if (r.StateKey.StartsWith("compute-build:"))
+                    {
+                        var part = new AgentOperatingStateResponse(Guid.NewGuid(),r.StateKey,r.SchemaId,r.SchemaVersion,r.Status,
+                            r.SourceRevisions,r.ConditionCodes,r.DecisionFingerprint,r.OpenCommitmentCorrelations,r.AttentionReviewId,r.Payload,1,now,now);
+                        staged.Add(r.StateKey,part);
+                        return Task.FromResult(part);
+                    }
+                    Assert.Equal(state?.Revision,r.ExpectedRevision);
                     state=new(Guid.NewGuid(),r.StateKey,r.SchemaId,r.SchemaVersion,r.Status,r.SourceRevisions,r.ConditionCodes,r.DecisionFingerprint,
                         r.OpenCommitmentCorrelations,r.AttentionReviewId,r.Payload,(state?.Revision ?? 0)+1,now,now); return Task.FromResult(state); })
             .RegisterCapability<ProvisionComputeRequest,ComputeEnvironment>(ComputeCapabilities.Provision,(r,_) => {
@@ -174,13 +203,55 @@ public sealed class DeliveryComputeTestTests
             .RegisterCapability<JsonElement,JsonElement>(ComputeCapabilities.Read,(r,token) => {
                 object response = r.TryGetProperty("defaults",out _) ? Options(project) with {
                     State=condition=="pending-setup" ? "Pending" : "Ready",
-                    Features = office ? Options(project).Features.Append("office-npm-restore-v1").ToArray() : networked ? Options(project).Features.Append("outbound-network-v1").ToArray() : Options(project).Features } :
+                    Features = condition=="missing-archive-provider" ? ["guest-execution","python","docker-apps-v1"] :
+                        office ? Options(project).Features.Append("office-npm-restore-v1").ToArray() : networked ? Options(project).Features.Append("outbound-network-v1").ToArray() : Options(project).Features } :
                     r.TryGetProperty("operationId",out var id) ? receipts[id.GetGuid()] : (object)environment;
                 return Task.FromResult(JsonSerializer.SerializeToElement(response,Json)); })
             .RegisterCapability<ReadWorkDeliveryEvidenceRequest,WorkDeliveryEvidenceResponse>(WorkDeliveryCapabilities.Evidence,
-                (_,_) => Task.FromResult(new WorkDeliveryEvidenceResponse(candidate,[],source,hash,repository.CandidateCommitSha)))
+                (r,_) => {
+                    var offset = r.ArchiveOffset!.Value;
+                    if (transfers.Count > 0 && requests.Count == 0) resumedOffsets.Add(offset);
+                    var size = Math.Min(source.Length-offset,condition=="changed-page" ? 8 : 2*1024*1024);
+                    var bytes = source.AsSpan(offset,size).ToArray();
+                    if (condition=="changed-later-segment" && transfers.Count>0) bytes[0] ^= 1;
+                    return Task.FromResult(new WorkDeliveryEvidenceResponse(candidate,[],bytes,
+                        condition=="changed-page" && offset>0 ? new string('d',64) : hash,repository.CandidateCommitSha)
+                        { ArchiveOffset = offset, ArchiveLength = source.Length }); })
             .RegisterCapability<JsonElement,ComputeOperation>(ComputeCapabilities.Execute,(r,_) => {
+                if (r.GetProperty("workload").TryGetProperty("buildArchive",out var data))
+                {
+                    var input = data.Deserialize<ComputeBuildArchiveInput>(Json)!;
+                    var key = r.GetProperty("idempotencyKey").GetString()!;
+                    Assert.Equal(repository.CandidateCommitSha,input.SourceCommitSha);
+                    if (transfers.TryGetValue(key,out var priorTransfer))
+                    {
+                        Assert.Equal(JsonSerializer.Serialize(priorTransfer),JsonSerializer.Serialize(input));
+                        return Task.FromResult(accepted[key]);
+                    }
+                    Assert.Equal(environment.Generation,r.GetProperty("expectedGeneration").GetInt64());
+                    using var content = new MemoryStream();
+                    foreach(var partHash in input.PartSha256)
+                    {
+                        var partKey = PlatformComputeClient.BuildPartKey(input.SourceCommitSha,input.BuildSha256,(int)content.Length);
+                        var page = staged[partKey].Payload.Deserialize<ComputeBuildInputPart>(Json)!;
+                        Assert.Equal(partHash,Convert.ToHexStringLower(SHA256.HashData(page.Content)));
+                        content.Write(page.Content);
+                    }
+                    Assert.Equal(input.Length,content.Length);
+                    Assert.Equal(input.BuildSha256,Convert.ToHexStringLower(SHA256.HashData(content.ToArray())));
+                    if (condition=="lost-large-transfer")
+                        Assert.True(source.AsSpan(transfers.Values.Sum(x=>x.Length),input.Length).SequenceEqual(content.ToArray()));
+                    transfers.Add(key,input);
+                    environment = environment with { Generation=environment.Generation+1 };
+                    var transferred = new ComputeOperation(Guid.NewGuid(),environment.Id,environment.Generation,"Completed",null,
+                        new(BuildArchive:new(input.SourceCommitSha,condition=="bad-transfer-receipt"?new string('f',64):input.BuildSha256,input.Length)));
+                    receipts[transferred.Id]=accepted[key]=transferred;
+                    if (!lost && (condition=="lost-transfer-response" || condition=="lost-large-transfer" && transfers.Count==2))
+                    { lost=true; throw new OperationCanceledException("Lost transfer response"); }
+                    return Task.FromResult(transferred);
+                }
                 var command=r.GetProperty("workload").GetProperty("command").Deserialize<ComputeCommand>(Json)!;
+                Assert.DoesNotContain("base64 -d",command.Arguments[1]);
                 var dependencies = r.GetProperty("workload").TryGetProperty("nodeDependencies", out var dependencyJson)
                     ? dependencyJson.Deserialize<ComputeNodeDependencies>(Json) : null;
                 if (dependencies is not null && condition == "node-denied") {
@@ -261,7 +332,8 @@ public sealed class DeliveryComputeTestTests
             }
             catch(OperationCanceledException) when(condition.StartsWith("lost-",StringComparison.Ordinal)){continue;}
             outcome=result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
-            if(outcome.OutcomeCode!="awaiting-compute" || deniedRestore || condition is "pending-setup" or "pending-command" or "node-network-denied" or "node-cleanup-in-progress" or "node-repeated-retired" ||
+            if(outcome.OutcomeCode!="awaiting-compute" || deniedRestore || condition is "pending-setup" or "node-network-denied" or "node-cleanup-in-progress" or "node-repeated-retired" ||
+                condition=="pending-command" && requests.Count>0 ||
                 condition=="pending-publication"&&publicationRequests.Count>0) break;
         }
         Assert.Equal(expected,outcome!.OutcomeCode);
@@ -273,12 +345,19 @@ public sealed class DeliveryComputeTestTests
             var restarted=condition=="archive-changes-once";
             var extra=office?-1:condition=="node-legacy-no-test"?2:condition=="node-slow-job"?2:condition=="node-observe-unknown"?1:0;
             Assert.Equal(node?4+extra:restarted?3:2,requests.Count);
-            Assert.Equal(node?6+extra:restarted?5:4,proof.Generation);Assert.Equal(proof.Generation-1,receipts[proof.ValidationOperationId].Generation);
+            Assert.Equal(condition=="lost-large-transfer" || restarted ? 2 : 1,transfers.Count);
+            if (condition=="lost-large-transfer")
+                Assert.Equal(new[] { 16 * 1024 * 1024, 16 * 1024 * 1024 }, resumedOffsets);
+            Assert.Equal((node?6+extra:restarted?5:4)+transfers.Count,proof.Generation);Assert.Equal(proof.Generation-1,receipts[proof.ValidationOperationId].Generation);
             Assert.Equal(proof.Generation,receipts[proof.PublicationOperationId].Generation);Assert.Single(publicationRequests);
             if(restarted) {var saved=state!.Payload.Deserialize<DeliveryComputeTest.State>(Json)!;
                 Assert.Equal(1,saved.ArchiveRestarts);Assert.NotNull(saved.PreviousArchiveHash);Assert.NotEqual(saved.PreviousArchiveHash,saved.ArchiveHash);}
         }
         if(condition=="pending-command") Assert.Single(requests);
+        if(condition=="missing-archive-provider") Assert.Equal(0, provisions);
+        if(condition=="changed-later-segment") Assert.Single(transfers);
+        if(condition is "bad-transfer-receipt" or "changed-page" or "missing-archive-provider" or "changed-later-segment")
+        { Assert.Empty(requests); Assert.Empty(publicationRequests); }
         if(condition=="archive-keeps-changing") {Assert.Equal(2,requests.Count);Assert.Empty(publicationRequests);}
         if(node && !networked && !deniedRestore) Assert.Single(requests.Values, r => r.NodeDependencies is not null);
         if(networked) {

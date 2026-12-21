@@ -8,6 +8,43 @@ public sealed class AggregateSourceReviewTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(8187, 224100)]
+    [InlineData(8192, 16345)]
+    [InlineData(47999, 96000)]
+    public void Only_identical_generated_blocks_are_shared_and_each_file_can_be_reconstructed(int prefix, int body)
+    {
+        var block = BrowserScenarios.RecordBegin + new string('x',body) + "🪴" + BrowserScenarios.RecordEnd;
+        var text = new string('a',prefix) + block + " unique ending";
+        var files = new Dictionary<string,string>
+        {
+            ["a.md"] = text, ["b.md"] = "🌏" + text + "b", ["c.md"] = text.Replace('x','y'),
+            ["d.md"] = text + block, ["e.md"] = text.Replace(BrowserScenarios.RecordEnd,""),
+            ["f.md"] = BrowserScenarios.RecordEnd + text, ["g.js"] = text
+        };
+        var inputs = AggregateSourceReview.Inputs(files.Select(kv=>new DeliveryReviewSourceFile(kv.Key,"sha",kv.Value.Length,kv.Value)).ToArray());
+        var selected = SharedObservation.Consolidate(inputs, default);
+        var parts = AggregateSourceReview.Partition(selected,default).SelectMany(x=>x).ToArray();
+        var reference = Assert.Single(parts,p=>p.Shared!=null);
+        Assert.Equal("b.md",reference.Path);
+        Assert.Equal(prefix+2, reference.Offset);
+        Assert.Equal("a.md",reference.Shared!.SourcePath);
+        Assert.Equal(prefix, reference.Shared.SourceOffset);
+        Assert.Equal(block.Length,reference.Shared.Length);
+        Assert.Equal(BranchDiffTechnicalReview.Hash(block),reference.Shared.Sha256);
+        foreach (var (path,original) in files)
+        {
+            var restored = new System.Text.StringBuilder();
+            foreach (var part in parts.Where(p=>p.Path==path))
+            {
+                Assert.Equal(restored.Length,part.Offset);
+                restored.Append(part.Shared is { } r ? files[r.SourcePath].Substring(r.SourceOffset,r.Length) : part.Content);
+            }
+            Assert.Equal(original,restored.ToString());
+        }
+    }
+
     [Fact]
     public void LargeUnicodeFilesAreCoveredExactlyOnceWithoutSplittingSurrogates()
     {

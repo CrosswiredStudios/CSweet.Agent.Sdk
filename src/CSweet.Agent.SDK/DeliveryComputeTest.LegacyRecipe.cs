@@ -20,7 +20,8 @@ public static partial class DeliveryComputeTest
         var root=$"/var/lib/csweet-compute/work/review-{repository.RepositoryId:N}-{candidateDigest[..16]}";
         var legacy=ValidationScript(root,repository,state.ArchiveHash,"node",planId)
             .Replace("npm test --if-present && npm run build","npm test && npm run build",StringComparison.Ordinal);
-        if(!pending.Command.Arguments.SequenceEqual(new[]{"-c",legacy}))return false;
+        if(!pending.Command.Arguments.SequenceEqual(new[]{"-c",legacy}) &&
+            !pending.Command.Arguments.SequenceEqual(new[]{"-c",legacy.Replace(">__import__('shutil').disk_usage('.').free:",">16777216:",StringComparison.Ordinal)}))return false;
         try
         {
             using var zip=new ZipArchive(new MemoryStream(source),ZipArchiveMode.Read);
