@@ -399,6 +399,7 @@ public static class CapabilityNames
         public const string Prepare = "git.workspace.prepare.v2";
         public const string Refresh = "git.workspace.refresh.v2";
         public const string Inspect = "git.workspace.inspect.v2";
+        public const string History = "git.history.read.v1";
         public const string Publish = "git.workspace.publish.v2";
         public const string Cleanup = "git.workspace.cleanup.v2";
         public const string ListLocks = "git.workspace.locks.read.v2";
@@ -767,6 +768,7 @@ public static class GitWorkspaceCapabilities
     public const string Prepare = CapabilityNames.GitWorkspace.Prepare;
     public const string Refresh = CapabilityNames.GitWorkspace.Refresh;
     public const string Inspect = CapabilityNames.GitWorkspace.Inspect;
+    public const string History = CapabilityNames.GitWorkspace.History;
     public const string Publish = CapabilityNames.GitWorkspace.Publish;
     public const string Cleanup = CapabilityNames.GitWorkspace.Cleanup;
     public const string ListLocks = CapabilityNames.GitWorkspace.ListLocks;

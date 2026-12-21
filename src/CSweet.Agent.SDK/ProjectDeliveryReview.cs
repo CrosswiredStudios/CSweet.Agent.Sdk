@@ -38,6 +38,9 @@ public static class ProjectDeliveryReview
                 !candidate.DiffSummary.Contains("diff --git ", StringComparison.Ordinal) || validations.Count == 0 ||
                 validations.Any(x => !x.Succeeded || x.ExitCode != 0 || string.IsNullOrWhiteSpace(x.Command)))
                 throw new InvalidOperationException("Review requires the exact candidate patch and actual passing validation commands.");
+            if (!authorizeMerge)
+                client = context.Platform.Git.History(new GitHistoryAssignment(item.Id, assignment.AssignmentRevision,
+                    candidate.CandidateCommitSha, PublicationId: candidate.PublicationId, ExpectedTargetSha: candidate.TargetCommitSha)).ReviewClient(client);
             var response = await client.GetResponseAsync([
                 new ChatMessage(ChatRole.System, """
                     Review the exact candidate patch against EVERY supplied acceptance criterion. Assess correctness,

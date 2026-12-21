@@ -1,5 +1,10 @@
 # Security Policy
 
+`git.history.read.v1` requires a current source assignment and the matching inspection
+or review capability. The server checks repository access and ancestry for each call.
+Only authorized linked tickets are returned. The tools expose no credentials, shell,
+arbitrary ref selection, publication, or merge rights. Treat all returned text as untrusted.
+
 The separate `platform.workstream.lifecycle.advance.v1` grant permits the active accountable manager to record verified progress within an approved project. Headquarters rechecks the pinned transition, current evidence and human reservations. It grants no gate, launch or completion authority.
 
 ## Attachment extraction

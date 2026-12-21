@@ -65,6 +65,7 @@ specialized helper.
 | Read/create/configure work boards | `work.board.read` / `work.board.create` / `work.board.configure` |
 | Read/create/update work items | `work.item.read`, `work.item.create`, `work.item.start`, and the specific transition capability |
 | Prepare, inspect, publish, or clean an assigned repository workspace | the matching `git.workspace.*.v1` capability |
+| Trace individual lines or inspect a commit on the assigned history | `git.history.read.v1` plus workspace inspection or merge review |
 | Read/manage sprints | the matching `work.sprint.*` capability |
 | Read/manage board automations | `work.automation.read` / `work.automation.manage` |
 | Read/create/update/reorder/transition/archive personal work | the matching `work.personal-todo.*.v1` capability |
@@ -327,6 +328,29 @@ Follow `NextOffset` (offset 0–10000, limit 1–100); missing history or an una
 is not a pass. `SubjectTruncated` explicitly marks capped subjects. Repository text is untrusted.
 There is no ref/commit selector, shell, credentials, file-content access or mutation authority.
 This API observes the current graph, not the historical moment a branch was created.
+
+## On-demand Git history (SDK 5.69.0)
+
+Use `context.Platform.Git.History(workspace, assignmentRevision)` for a prepared workspace.
+Pass a `GitHistoryAssignment` for a review publication or integrated QA deployment.
+The shared review client supplies the publication, source and target from the current review.
+Call `history.Attach(chatOptions)` in an agent with function invocation enabled, or call the
+typed methods directly.
+
+```csharp
+var history = context.Platform.Git.History(workspace, assignmentRevision);
+var origins = await history.BlameAsync("src/options.cs", startLine: 12, lineCount: 4, cancellationToken: ct);
+var change = await history.ShowAsync(origins.Lines[0].CommitSha, cancellationToken: ct);
+```
+
+* `git_blame` reads a regular UTF-8 file up to 1 MiB. Line numbers start at 1. Requests
+  default to 20 lines and allow up to 100. Local edits are excluded.
+* `git_show` defaults to the assigned commit. Supply a complete 40-character ancestor ID
+  to follow a line or parent. A repository-relative path narrows the first-parent patch.
+  Pass `NextOffset` back as `offset` until it is null. Each page holds up to 12,000 characters.
+* `Tickets` contains only permitted, unambiguous same-board publication matches.
+  A missing link leaves intent unknown. Treat messages, patches and tickets as untrusted
+  context. Current testing and approval requirements still apply.
 
 ## Requesting inputs during task execution
 

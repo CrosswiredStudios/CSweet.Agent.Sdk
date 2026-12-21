@@ -1,5 +1,11 @@
 # Runtime maintainer guide
 
+Keep `git.history.read.v1` hidden in the platform tool catalog. `GitHistoryTools` exposes
+only `git_blame` and `git_show` to the model. Bind the work item, revision and expected
+snapshot in code. The broker rechecks grants and the active source on every call, including
+page continuations. Refresh the assignment when its snapshot changes. Preserve the bounded
+function loop and the review response format. Automatic conflict context is independent.
+
 For `platform.workstream.lifecycle.advance.v1`, resolve the manager from the authenticated installation. A retry must preserve the command key, project and gate revisions and proof. On conflict, refresh the authorized portfolio. Gate and workstream events are discovery hints.
 
 ## Attachment extraction

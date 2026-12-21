@@ -449,6 +449,13 @@ The typed compute client uses compute.provision/read/list/start/stop/restart/des
 
 `source-control.personal-work.prepare.v1` permits preparation of an owned, actively claimed personal ticket in a private C-Sweet repository. It is a separate installation approval; it does not permit choosing repositories, credentials, refs, merging, or networking.
 
+## On-demand source history (SDK 5.69.0)
+
+Declare `GitWorkspaceCapabilities.History` (`git.history.read.v1`) with `modelVisible: false`.
+Workspace and deployment reads also require `GitWorkspaceCapabilities.Inspect`.
+Review publication reads also require `GitMergeCapabilities.Review`.
+The SDK supplies assignment-bound functions after source selection.
+
 ## Isolated source snapshots (SDK 3.46.1)
 
 `git.workspace.sync.v1` transfers an authorized workspace snapshot through Core. `context.Platform.Git.MaterializeAsync` creates a runtime-local writable copy and returns its local path; the platform path from Prepare is an opaque workspace location, not a shared filesystem mount. `UploadAsync` sends edited files back before inspection/publication. Existing edits are preserved on repeated materialization; after runtime loss, the latest uploaded snapshot is restored.

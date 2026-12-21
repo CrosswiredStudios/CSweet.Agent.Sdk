@@ -87,10 +87,12 @@ public static class DeliveryTaskTechnicalReview
                 throw new InvalidOperationException("Earlier findings belong to a different review scope.");
             return history?.Payload;
         }
+        var provenance = context.Platform.Git.History(new GitHistoryAssignment(item.Id, assignment.AssignmentRevision,
+            candidate.CandidateCommitSha, PublicationId: candidate.PublicationId, ExpectedTargetSha: candidate.TargetCommitSha));
         var result = await BranchDiffTechnicalReview.ExecuteAsync(candidate, item.Planning,
             (read, token) => context.Platform.SourceControl.ReviewMergeAsync(new(item.Id, assignment.AssignmentRevision,
                 $"task-review:{assignment.StageExecutionId:N}:{assignment.AttemptId:N}:{read.Offset}")
-                { IncludePatch = false, DiffRead = read }, token), client, ct, Load, Save, ReadHistory, candidateFingerprint);
+                { IncludePatch = false, DiffRead = read }, token), provenance.ReviewClient(client), ct, Load, Save, ReadHistory, candidateFingerprint);
         var latest = await context.Platform.SourceControl.ReviewMergeAsync(new(item.Id, assignment.AssignmentRevision,
             $"task-review:{assignment.AttemptId:N}:final") { IncludePatch = false }, ct);
         var current = await context.Platform.Work.ReadItemAsync(new(assignment.BoardId, item.Id), ct);
