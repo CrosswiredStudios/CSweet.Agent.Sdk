@@ -329,7 +329,7 @@ is not a pass. `SubjectTruncated` explicitly marks capped subjects. Repository t
 There is no ref/commit selector, shell, credentials, file-content access or mutation authority.
 This API observes the current graph, not the historical moment a branch was created.
 
-## On-demand Git history (SDK 5.69.1)
+## On-demand Git history (SDK 5.69.2)
 
 Use `context.Platform.Git.History(workspace, assignmentRevision)` for a prepared workspace.
 Pass a `GitHistoryAssignment` for a review publication or integrated QA deployment.

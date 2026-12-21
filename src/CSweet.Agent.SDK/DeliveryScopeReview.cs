@@ -23,13 +23,16 @@ public static class DeliveryScopeReview
         var scope = plan.Scopes.Single(x => x.Scope == assignment.Scope && x.ItemId == assignment.ItemId);
         await using var workspace = (assignment.Handler == "source-review" || assignment.Handler is null && assignment.StageKey == "technical-review") && assignment.Candidate.Repositories.Count > 0
             ? await DeliveryCandidateWorkspace.MaterializeAsync(assignment, context, ct) : null;
-        var source = workspace is null ? null : await workspace.ReadSourceForReviewAsync(ct);
+        // Decide whether to batch from file metadata before allocating any large source strings.
+        var inputs = workspace?.ReviewInputs();
+        var source = inputs is not null && inputs.Sum(f => f.Bytes + f.Path.Length + 256) <= 160000
+            ? await workspace!.ReadSourceForReviewAsync(ct) : null;
         var prior=assignment.PriorOutcomes.Where(o=>o.OutcomeCode is "approved" or "changes_requested" or "rejected" or "passed" or "failed")
             .GroupBy(o=>execution.Stages.FirstOrDefault(s=>s.Id==o.StageExecutionId)?.StageKey??o.StageExecutionId.ToString())
             .Select(g=>g.OrderBy(o=>execution.Stages.FirstOrDefault(s=>s.Id==o.StageExecutionId)?.Traversal??0).Last()).ToArray();
         IReadOnlyList<AggregateSourceReview.Report>? inspections=null;
-        if(source is not null&&JsonSerializer.Serialize(new {scope.Planning,evidence,source,prior},Json).Length>160000)
-            inspections=await AggregateSourceReview.ExecuteAsync(assignment,scope.Planning,source,context,client,Authorize,ct);
+        if(inputs is not null && (source is null || JsonSerializer.Serialize(new {scope.Planning,evidence,source,prior},Json).Length>160000))
+            inspections=await AggregateSourceReview.ExecuteAsync(assignment,scope.Planning,inputs,context,client,Authorize,ct);
         // Documents already exist in the materialized source. Include their body once.
         var reviewSource=inspections is null?source?.Where(f=>!f.Path.StartsWith("documents/",StringComparison.Ordinal)).ToArray():null;
         object documents = inspections is null ? evidence.Documents : evidence.Documents.Select(d=>new {d.ArtifactId,d.RevisionId,d.Sha256});

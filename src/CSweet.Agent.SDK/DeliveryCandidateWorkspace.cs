@@ -78,7 +78,8 @@ public sealed class DeliveryCandidateWorkspace : IAsyncDisposable
                     if (!seen.Add(file)) throw new InvalidDataException("The candidate archive contains duplicate paths.");
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
                     await using (var source = entry.Open()) await using (var output = File.Create(file)) await source.CopyToAsync(output, ct);
-                    workspace._sourceHashes.Add(file, Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(file, ct))));
+                    await using var extracted = File.OpenRead(file);
+                    workspace._sourceHashes.Add(file, Convert.ToHexStringLower(await SHA256.HashDataAsync(extracted, ct)));
                 }
             }
             var documentEvidence = await context.Platform.Work.ReadDeliveryEvidenceAsync(new(plan, assignment.ExecutionId), ct);
@@ -114,22 +115,44 @@ public sealed class DeliveryCandidateWorkspace : IAsyncDisposable
             }
         }
         foreach (var source in _sourceHashes)
-            if (!File.Exists(source.Key) || Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(source.Key, ct))) != source.Value)
+        {
+            if (!File.Exists(source.Key))
                 throw new InvalidOperationException("The reviewer modified candidate source; no validation result may be accepted.");
+            await using var stream = File.OpenRead(source.Key);
+            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)) != source.Value)
+                throw new InvalidOperationException("The reviewer modified candidate source; no validation result may be accepted.");
+        }
     }
-    public async Task<IReadOnlyList<DeliveryReviewSourceFile>> ReadSourceForReviewAsync(CancellationToken ct)
+
+    // Keep the manifest in memory. Open a file only when its turn in the inspection arrives.
+    internal IReadOnlyList<AggregateSourceReview.Input> ReviewInputs() =>
+        _sourceHashes.Select(entry => new AggregateSourceReview.Input(
+            System.IO.Path.GetRelativePath(Path, entry.Key).Replace('\\', '/'), entry.Value,
+            new FileInfo(entry.Key).Length, ct => OpenText(entry.Key, ct)))
+            .OrderBy(input => input.Path, StringComparer.Ordinal).ToArray();
+
+    private static TextReader? OpenText(string path, CancellationToken ct)
     {
-        var files = new List<DeliveryReviewSourceFile>(); var characters = 0;
-        foreach (var entry in _sourceHashes.OrderBy(x => x.Key, StringComparer.Ordinal))
+        // Preserve the original binary rule, including a NUL near the end of a large file.
+        using var scan = File.OpenRead(path);
+        Span<byte> buffer = stackalloc byte[8192];
+        int read;
+        while ((read = scan.Read(buffer)) != 0)
         {
             ct.ThrowIfCancellationRequested();
-            var bytes = await File.ReadAllBytesAsync(entry.Key, ct);
-            var binary = bytes.Contains((byte)0);
-            var content = binary ? null : System.Text.Encoding.UTF8.GetString(bytes);
-            characters += content?.Length ?? 0;
-            if (characters > 1500000 || files.Count >= 5000)
-                throw new InvalidOperationException("The candidate exceeds bounded source review capacity; assign a reviewer with an appropriate source inspection toolchain.");
-            files.Add(new(System.IO.Path.GetRelativePath(Path, entry.Key).Replace('\\', '/'), entry.Value, bytes.Length, content));
+            if (buffer[..read].Contains((byte)0)) return null;
+        }
+        return new StreamReader(path, new System.Text.UTF8Encoding(false), detectEncodingFromByteOrderMarks: false);
+    }
+
+    public async Task<IReadOnlyList<DeliveryReviewSourceFile>> ReadSourceForReviewAsync(CancellationToken ct)
+    {
+        var files = new List<DeliveryReviewSourceFile>();
+        foreach (var entry in ReviewInputs())
+        {
+            ct.ThrowIfCancellationRequested();
+            using var reader = entry.Open(ct);
+            files.Add(new(entry.Path, entry.Sha256, entry.Bytes, reader is null ? null : await reader.ReadToEndAsync(ct)));
         }
         return files;
     }

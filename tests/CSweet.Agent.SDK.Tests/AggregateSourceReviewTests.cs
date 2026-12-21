@@ -14,7 +14,7 @@ public sealed class AggregateSourceReviewTests
         var text = new string('a', 47999) + "🎮" + new string('b', 90000);
         DeliveryReviewSourceFile[] files = [new("source/game.js", "hash", text.Length, text),
             new("assets/sound.bin", "binary", 20, null), new("empty.txt", "empty", 0, "")];
-        var groups = AggregateSourceReview.Partition(files);
+        var groups = AggregateSourceReview.Partition(AggregateSourceReview.Inputs(files), default).ToList();
         Assert.True(groups.Count > 1);
         var parts = groups.SelectMany(g => g).Where(p => p.Path == "source/game.js").ToArray();
         Assert.Equal(text, string.Concat(parts.Select(p => p.Content)));
@@ -29,6 +29,26 @@ public sealed class AggregateSourceReviewTests
         Assert.Single(groups.SelectMany(g => g), p => p.Path == "assets/sound.bin" && p.Content is null);
         Assert.Single(groups.SelectMany(g => g), p => p.Path == "empty.txt" && p.Content == "");
         Assert.All(groups, g => Assert.InRange(g.Sum(p => (p.Content?.Length ?? 0) + p.Path.Length + 256), 1, 60000));
+    }
+
+    [Fact]
+    public void LargeManifestIsReadLazilyIncludingEmptyAndExactBlockFiles()
+    {
+        var opened = 0;
+        var files = Enumerable.Range(0, 5002).Select(i => new AggregateSourceReview.Input(
+            $"doc/{i:D5}", "hash", i == 0 ? 96000 : 0, _ => {
+                opened++;
+                return new StringReader(i == 0 ? new string('a', 96000) : "");
+            })).ToArray();
+        using var batches = AggregateSourceReview.Partition(files, default).GetEnumerator();
+        Assert.True(batches.MoveNext());
+        Assert.Equal(1, opened);
+        var parts = new List<AggregateSourceReview.Part>(batches.Current);
+        while (batches.MoveNext()) parts.AddRange(batches.Current);
+        Assert.Equal(files.Length, opened);
+        Assert.Equal(files.Length + 1, parts.Count);
+        Assert.Equal(48000, parts[1].Offset);
+        Assert.Equal(files.Select(file => file.Path), parts.Select(p => p.Path).Distinct());
     }
 
     [Fact]
@@ -51,7 +71,7 @@ public sealed class AggregateSourceReviewTests
         Assert.Equal(3, ledger.Count);
 
         Task<IReadOnlyList<AggregateSourceReview.Report>> Run(Client client) => AggregateSourceReview.ExecuteAsync(
-            assignment, new { requirements = "Scaffold" }, source, runtime.CreateContext(), client, _ => Task.CompletedTask, default);
+            assignment, new { requirements = "Scaffold" }, AggregateSourceReview.Inputs(source), runtime.CreateContext(), client, _ => Task.CompletedTask, default);
     }
 
     [Fact]
@@ -63,7 +83,7 @@ public sealed class AggregateSourceReviewTests
             ExecutionId = Guid.NewGuid(), StageExecutionId = Guid.NewGuid(), Candidate = new(new string('a', 64), 3, [], []) };
         using var client = new Client((_, messages) => { authorized = false; return Report(messages, []); });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AggregateSourceReview.ExecuteAsync(
-            assignment, new { requirements = "Scaffold" }, [new("game.js", "hash", 3, "abc")], runtime.CreateContext(), client,
+            assignment, new { requirements = "Scaffold" }, AggregateSourceReview.Inputs([new("game.js", "hash", 3, "abc")]), runtime.CreateContext(), client,
             _ => authorized ? Task.CompletedTask : throw new UnauthorizedAccessException(), default));
         Assert.Empty(ledger);
     }
