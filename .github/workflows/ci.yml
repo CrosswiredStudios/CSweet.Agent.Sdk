@@ -16,9 +16,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Prepare pinned contracts if NuGet is still indexing
+        shell: pwsh
+        run: ./scripts/prepare-contract-feed.ps1 -Scratch $env:RUNNER_TEMP
       - run: dotnet build CSweetAgentSdk.slnx --configuration Release -p:UseLocalCSweetWorkManagementContracts=false
       - run: dotnet pack src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj --configuration Release --no-build --output artifacts -p:UseLocalCSweetWorkManagementContracts=false
       - run: dotnet pack src/CSweet.Agent.Testing/CSweet.Agent.Testing.csproj --configuration Release --no-build --output artifacts -p:UseLocalCSweetWorkManagementContracts=false
       - run: dotnet test CSweetAgentSdk.slnx --configuration Release --no-build -p:UseLocalCSweetWorkManagementContracts=false
       - shell: pwsh
-        run: ./scripts/verify-authoring-template.ps1
+        run: ./scripts/verify-authoring-template.ps1 -DependencyFeed $env:RestoreAdditionalProjectSources

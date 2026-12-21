@@ -1,0 +1,34 @@
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Scratch)
+
+# Public packages are preferred. During indexing, reproduce only a reviewed, immutable
+# Work Management release. Never fall back to a branch, a nearby version or a sibling tree.
+$ErrorActionPreference = 'Stop'
+$project = [xml](Get-Content -Raw (Join-Path $PSScriptRoot '../src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj'))
+$id = 'CSweet.WorkManagement.Contracts'
+$version = [string]($project.Project.ItemGroup.PackageReference | Where-Object Include -eq $id).Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Expected an exact $id version." }
+$lower = $id.ToLowerInvariant()
+$url = "https://api.nuget.org/v3-flatcontainer/$lower/$version/$lower.$version.nupkg"
+$status = (Invoke-WebRequest -Method Head -Uri $url -SkipHttpErrorCheck -TimeoutSec 30).StatusCode
+if ($status -eq 200) { Write-Output 'Published package available.'; return }
+if ($status -ne 404) { throw "NuGet availability check failed ($status)." }
+$pins = @{ '5.29.0' = '745a6943c8bdd0b122ce835a3ffbd4b0ee207d57' }
+$commit = $pins[$version]
+if (!$commit) { throw "No source pin for $id $version." }
+$dir = Join-Path $Scratch ("contracts-" + [Guid]::NewGuid().ToString('N'))
+$source = Join-Path $dir 'src'
+$feed = Join-Path $dir 'feed'
+git init --quiet $source
+if ($LASTEXITCODE) { throw 'Could not initialize source checkout.' }
+git -C $source remote add origin "https://github.com/CrosswiredStudios/$id.git"
+if ($LASTEXITCODE) { throw 'Could not configure the contracts repository.' }
+git -C $source fetch --quiet --depth=1 origin $commit
+if ($LASTEXITCODE) { throw 'Could not fetch the pinned release.' }
+git -C $source checkout --quiet --detach $commit
+if ($LASTEXITCODE -or (git -C $source rev-parse HEAD) -cne $commit) { throw 'Wrong source revision.' }
+dotnet pack (Join-Path $source "src/$id/$id.csproj") -c Release -o $feed
+if ($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $feed "$id.$version.nupkg"))) {
+    throw 'Missing or mismatched contract package.'
+}
+"RestoreAdditionalProjectSources=$feed" | Add-Content -LiteralPath $env:GITHUB_ENV
