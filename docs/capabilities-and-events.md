@@ -1,5 +1,16 @@
 # Capabilities, grants, and events
 
+## Manager status in direct chat
+
+Headquarters can supply `ProjectStatusContext.ContextKey` on a human direct message.
+`CSweetAgentBase` handles explicit card requests and uses the current message to recognize
+brief status questions about one managed project. The handler uses the existing workstream
+read and inference grants. Board items, sprints and gates are optional reads. Other requests
+continue to the normal handlers. The platform rechecks the sender, project and current manager
+before using a `CommitProjectStatusAsync` reply on that human's card. Custom runtimes can send
+the same final commit with the authorized project ID under `ProjectStatusContext.ReplyKey`.
+Publishing a company report still requires its separate grant.
+
 Infrastructure agents use the typed `Platform.Infrastructure` client for revisioned desired and
 observed state, hash-bound change proposals, receipts, reconciliation, confined file transfer, and
 deployment contracts. `InfrastructureStateSerializer.Export` produces stable JSON plus an
@@ -329,7 +340,7 @@ is not a pass. `SubjectTruncated` explicitly marks capped subjects. Repository t
 There is no ref/commit selector, shell, credentials, file-content access or mutation authority.
 This API observes the current graph, not the historical moment a branch was created.
 
-## On-demand Git history (SDK 5.70.0)
+## On-demand Git history (SDK 5.71.0)
 
 Use `context.Platform.Git.History(workspace, assignmentRevision)` for a prepared workspace.
 Pass a `GitHistoryAssignment` for a review publication or integrated QA deployment.

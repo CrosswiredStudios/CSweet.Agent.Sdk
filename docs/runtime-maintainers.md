@@ -186,7 +186,7 @@ cancels work through `AgentRuntimeWorker.RenewLeaseAsync`; denied, expired or re
 authority is not recovered by retry. Cancellation interrupts the backoff. Arbitrary
 capability mutations and session token rotation remain outside this replay policy.
 
-## Aggregate evidence and source transfers (SDK 5.70.0)
+## Aggregate evidence and source transfers (SDK 5.71.0)
 
 `SharedObservation.Consolidate` groups only single, complete generated Markdown observation blocks with matching lengths and SHA-256. The reviewer inspects one full copy, each distinct prefix and suffix, and the mapping for every duplicate. Unmarked, ambiguous and changed inputs retain ordinary coverage. `AggregateSourceReview` uses a distinct checkpoint policy for consolidated partitions. Original artifacts are unchanged.
 

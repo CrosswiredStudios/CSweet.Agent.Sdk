@@ -97,7 +97,19 @@ public sealed class AgentTurnStreamWriter : IAsyncDisposable
         return new AgentTurnActivityScope(this, title, metadata);
     }
 
-    public async Task CommitAsync(string finalText, CancellationToken cancellationToken = default)
+    public Task CommitAsync(string finalText, CancellationToken cancellationToken = default) =>
+        CommitCoreAsync(finalText, null, cancellationToken);
+
+    /// <summary>Commit a private manager reply for the project card in the same final stream record.</summary>
+    public Task CommitProjectStatusAsync(Guid projectId, string summary, CancellationToken cancellationToken = default)
+    {
+        if (projectId == Guid.Empty || !ProjectStatusContext.IsSummary(summary))
+            throw new ArgumentException("A project and one short status sentence are required.");
+        return CommitCoreAsync(summary, new Dictionary<string, string>
+            { [ProjectStatusContext.ReplyKey] = projectId.ToString("D") }, cancellationToken);
+    }
+
+    private async Task CommitCoreAsync(string finalText, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(finalText);
         await _gate.WaitAsync(cancellationToken);
@@ -106,7 +118,7 @@ public sealed class AgentTurnStreamWriter : IAsyncDisposable
             ThrowIfTerminal();
             await FlushBufferCoreAsync(_reasoning, AgentTurnStreamKinds.ReasoningDelta, cancellationToken);
             await FlushBufferCoreAsync(_draft, AgentTurnStreamKinds.DraftDelta, cancellationToken);
-            await WriteCoreAsync(finalText, AgentTurnStreamKinds.FinalCommit, true, null, null, cancellationToken);
+            await WriteCoreAsync(finalText, AgentTurnStreamKinds.FinalCommit, true, null, metadata, cancellationToken);
             _terminal = true;
         }
         finally

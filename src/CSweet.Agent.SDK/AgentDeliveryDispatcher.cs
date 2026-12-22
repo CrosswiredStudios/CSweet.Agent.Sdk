@@ -72,6 +72,8 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
             return AgentWorkResult.Success(new { acknowledged = true });
         if (agent is CSweetManagerAgentBase managerAgent && await ManagerIncidentCoordinator.DispatchAsync(managerAgent, envelope, context, cancellationToken))
             return AgentWorkResult.Success(new { acknowledged = true });
+        if (agent is CSweetAgentBase lead && await ProjectStatusInquiry.DispatchAsync(lead, envelope, context, cancellationToken))
+            return AgentWorkResult.Success(new { acknowledged = true });
         if (agent is CSweetAgentBase delegationAgent && await DelegationRuntime.DispatchAsync(delegationAgent, envelope, context, cancellationToken))
             return AgentWorkResult.Success(new { acknowledged = true });
         if (string.Equals(envelope.EventType, CalendarEvents.ReminderDue, StringComparison.Ordinal) && agent is CSweetAgentBase calendarAgent)

@@ -60,7 +60,7 @@ Snapshot transfer requires the sync declaration plus existing preparation/public
 
 SDK 3.46.1 accepts `LifetimeSeconds: 0` for compute retained until the requester calls `DestroyAsync` with the current generation and a stable idempotency key. The broker must explicitly grant this lifetime. A positive duration continues to request timed expiry. `LeaseExpiresAt == DateTimeOffset.MaxValue` means until released. Compute retention grants do not imply network access; publishing still requires an explicit instance-specific grant. Do not destroy a delivered test instance merely because its build task completed: retain it until the user is done testing.
 
-## Release source transfer (5.70.0)
+## Release source transfer (5.71.0)
 
 `DeliveryComputeTest` uses the existing `browser-build-archive-v1` compute input. The SDK pages authorized evidence and checks the full ZIP digest. Each transfer operation stages up to 16 MiB as content-addressed 64 KiB parts. Larger candidates use additional operations. The provider stores segments as opaque bytes. Only an ordered list of verified digests goes into the assembly command. The guest checks each segment, the total length and SHA-256, then atomically replaces the source ZIP. Validation checks it again before extraction.
 
