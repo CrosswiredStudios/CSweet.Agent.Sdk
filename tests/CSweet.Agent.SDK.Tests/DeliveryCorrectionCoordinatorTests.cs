@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CSweet.WorkManagement.Contracts;
+using CSweet.Agent.Testing;
 using Microsoft.Extensions.AI;
 
 namespace CSweet.Agent.SDK.Tests;
@@ -413,6 +414,101 @@ public sealed class DeliveryCorrectionCoordinatorTests
             ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
+    private sealed class RepairManager(Guid project, IChatClient client, List<WorkCorrectionPreparation> preparations) : CSweetAgentBase
+    {
+        public override string AgentId => "fixture.repair-manager";
+        public override string Version => "1.0.0";
+        public override Task HandleEventAsync(AgentEventEnvelope message, AgentRuntimeContext context, CancellationToken ct) =>
+            message.EventType == WorkDeliveryCapabilities.Changed
+                ? DeliveryCorrectionCoordinator.ReconcileProjectAsync(project, context, () => client, (prepared, _) =>
+                  { preparations.Add(prepared); return Task.CompletedTask; }, ct)
+                : base.HandleEventAsync(message, context, ct);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false, "changed-digest")]
+    [InlineData(false, "changed-revision")]
+    [InlineData(false, "changed-content")]
+    public async Task Rejected_document_refreshes_its_consumer_after_restart_without_duplicate_work(
+        bool compound, string? mismatch = null)
+    {
+        var f = new Fixture { Ambiguous = true };
+        WorkItem Document(WorkItem item, params Guid[] inputs) => item with {
+            Planning = item.Planning! with { DeliveryKind = "Artifact", DependencyItemIds = inputs },
+            Delivery = item.Delivery! with { RepositoryId = Guid.Empty, DeliveryKind = "Artifact",
+                BaseBranch = "", DependencyItemIds = inputs },
+            StageAssignments = item.StageAssignments.Where(a => a.StageKey is "development" or "quality").ToArray()
+        };
+        f.Source = Document(f.Source);
+        f.OtherSource = Document(f.OtherSource!, f.Source.Id);
+        var plan = f.Plans[0];
+        var rejected = plan.Executions.Single();
+        const string draft = "Draft source for review";
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(draft)));
+        var candidate = rejected.Candidate! with {
+            Repositories = [], Documents = new[] { f.Source.Id, f.OtherSource.Id }.Select(id =>
+                new WorkDeliveryDocumentCandidate(id, Guid.NewGuid(), Guid.NewGuid(), digest)).ToArray()
+        };
+        f.Plans[0] = plan with { Branches = [], Executions = [rejected with { Candidate = candidate }] };
+        var reads = 0;
+        f.Platform.RegisterCapability<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(
+            WorkDeliveryCapabilities.Evidence, (r, _) => {
+                Assert.Equal(plan.Id, r.PlanId);
+                Assert.Equal(rejected.Id, r.ExecutionId);
+                reads++;
+                return Task.FromResult(new WorkDeliveryEvidenceResponse(
+                    mismatch == "changed-digest" ? candidate with { Digest = "changed" } : candidate,
+                    candidate.Documents.Select(d => new WorkDeliveryDocumentContent(d.ArtifactId,
+                        mismatch == "changed-revision" ? Guid.NewGuid() : d.RevisionId, d.Sha256,
+                        mismatch == "changed-content" ? "Changed" : draft)).ToArray()));
+            });
+        if (compound)
+        {
+            // Retain the previous model's refinement, with project identifiers removed.
+            var correction = plan.Corrections.Single();
+            var key = AgentOperatingStateKey.Create("correction-planning:v1", new { correction.Id, correction.CandidateDigest });
+            const string reason = """No unambiguous repair is supported by the retained evidence alone. The conflicts require accountable choices among competing exact values that cannot be invented or inferred: draft A proposes multiball cap 5/no timed duration and slow ball 10s, while the integrated sections specify multiball cap 4/12.0s and slow ball 8s; D-01/D-02 leave the serve/minimum baseline and +12 px/s paddle-return interaction with progression-baseline changes unresolved; and D-03/D-04 leave widen-paddle carrier bricks in layout Steps 1-3, multiball falling-item generation, and numeric pickup fall speeds for all three power-ups unspecified. The integrated source must preserve sibling sections verbatim, add only traceability, and fail closed rather than author new gameplay, power-up, or difficulty values or invent values outside the design gate. The owning sibling sources each exclude the other power-ups, layout, or core values, so a single repair assignment cannot legitimately resolve the compound spawn/baseline issues. Refinement is required from an accountable decision-maker to select one baseline and one set of exact values, or to explicitly supersede/flag the conflicting draft, before upstream authors revise and the integrated document is refreshed. No approval, waiver, or evidence is invented here.""";
+            await DurableWorkHandoff.GetOrCreateAsync(key, "work.correction.planning.v1",
+                () => Task.FromResult(new { Repairs = Array.Empty<object>(), Rationale = reason }), f.Context(), default);
+        }
+        var client = new SelectionClient(compound ?
+            """{"disposition":"repair","rationale":"Use the reviewed section for every reference.","repairs":[{"sourceIndex":0,"findingIndexes":[0],"rationale":"Draft the rule."},{"sourceIndex":1,"findingIndexes":[0],"rationale":"Update the cross-reference."}]}""" :
+            """{"disposition":"repair","rationale":"Use the reviewed section for every reference.","repairs":[{"sourceIndex":0,"findingIndexes":[0],"rationale":"Owns the rule."}]}""");
+        var prepared = new List<WorkCorrectionPreparation>();
+        var eventId = Guid.NewGuid();
+        for (int i = 0; i < 2; i++)
+        {
+            var host = new AgentTestHost(new RepairManager(f.Project, client, prepared), f.Platform, f.Context().Identity);
+            var result = await host.DeliverEventAsync(WorkDeliveryCapabilities.Changed, new { plan.Id }, eventId);
+            Assert.True(result.Succeeded, result.Error);
+            if (mismatch is not null)
+            {
+                Assert.Empty(f.Created);
+                Assert.Single(f.Plans);
+                Assert.Equal(0, client.Calls);
+                Assert.NotEmpty(prepared);
+                Assert.All(prepared, p => Assert.False(string.IsNullOrWhiteSpace(p.RefinementReason)));
+                continue;
+            }
+            var repairs = f.Created.Values.Where(i => i.Delivery != null).ToArray();
+            Assert.Equal(2, repairs.Length);
+            var section = Assert.Single(repairs, i => i.Delivery!.DependencyItemIds.SequenceEqual([f.Source.Id]));
+            var integration = Assert.Single(repairs, i => i.Id != section.Id);
+            Assert.Equal(new[] { f.OtherSource.Id, section.Id }, integration.Delivery!.DependencyItemIds);
+            Assert.Equal(integration.Planning!.DependencyItemIds, integration.Delivery.DependencyItemIds);
+            Assert.Equal(2, f.Plans.Count);
+            Assert.Equal(1, client.Calls);
+            Assert.Equal(1, reads);
+            Assert.Contains(draft, client.Input);
+            if (compound)
+                Assert.Contains(integration.Planning.Requirements, r => r.Contains("Update the cross-reference."));
+            Assert.Equal(prepared[0].TaskIds, prepared.Last().TaskIds);
+        }
+    }
+
     private sealed class Fixture
     {
         public Guid Project=Guid.NewGuid(),Board=Guid.NewGuid(),Manager=Guid.NewGuid(),OriginalPlan=Guid.NewGuid(),OriginalSprint=Guid.NewGuid();
@@ -431,6 +527,7 @@ public sealed class DeliveryCorrectionCoordinatorTests
         public int WaitWrites;
         private readonly Guid otherSource=Guid.NewGuid();
         private readonly AgentTestRuntime runtime;
+        public AgentTestRuntime Platform => runtime;
         private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
         public Fixture()
         {
