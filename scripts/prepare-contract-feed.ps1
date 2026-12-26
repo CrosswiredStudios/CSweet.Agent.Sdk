@@ -13,7 +13,7 @@ $url = "https://api.nuget.org/v3-flatcontainer/$lower/$version/$lower.$version.n
 $status = (Invoke-WebRequest -Method Head -Uri $url -SkipHttpErrorCheck -TimeoutSec 30).StatusCode
 if ($status -eq 200) { Write-Output 'Published package available.'; return }
 if ($status -ne 404) { throw "NuGet availability check failed ($status)." }
-$pins = @{ '5.29.0' = '745a6943c8bdd0b122ce835a3ffbd4b0ee207d57' }
+$pins = @{ '5.31.0' = 'fa8d7144b53800e52b184aea981a4894d5f09020' }
 $commit = $pins[$version]
 if (!$commit) { throw "No source pin for $id $version." }
 $dir = Join-Path $Scratch ("contracts-" + [Guid]::NewGuid().ToString('N'))

@@ -28,7 +28,13 @@ public static class DeliveryNodeDependencies
         var entry = zip.GetEntry("package-lock.json") ?? throw new InvalidDataException("Managed dependency restore requires package-lock.json.");
         if (entry.Length > 1024 * 1024) throw new InvalidDataException("The dependency lockfile exceeds its bound.");
         using var bytes = new MemoryStream(); using (var stream = entry.Open()) stream.CopyTo(bytes);
-        using var document = JsonDocument.Parse(bytes.ToArray()); var root = document.RootElement;
+        return ReadLockfile(bytes.ToArray());
+    }
+
+    internal static ComputeNodeDependencies ReadLockfile(byte[] bytes)
+    {
+        if (bytes.Length > 1024 * 1024) throw new InvalidDataException("The dependency lockfile exceeds its bound.");
+        using var document = JsonDocument.Parse(bytes); var root = document.RootElement;
         if (!root.TryGetProperty("lockfileVersion", out var version) || version.GetInt32() is not (2 or 3) ||
             !root.TryGetProperty("packages", out var packages) || packages.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Use an npm lockfile version 2 or 3 with exact package integrity.");
@@ -50,6 +56,6 @@ public static class DeliveryNodeDependencies
             result[url] = new(url, sri);
             if (result.Count > 256) throw new InvalidDataException("The dependency set exceeds the managed restore bound.");
         }
-        return new(Convert.ToHexStringLower(SHA256.HashData(bytes.ToArray())), result.Values.OrderBy(p => p.Url, StringComparer.Ordinal).ToArray());
+        return new(Convert.ToHexStringLower(SHA256.HashData(bytes)), result.Values.OrderBy(p => p.Url, StringComparer.Ordinal).ToArray());
     }
 }
