@@ -41,6 +41,24 @@ public sealed class TechnicalReviewRecoveryTests
         Assert.Null(client.Options[0].MaxOutputTokens);
     }
 
+    private sealed record Assessment(IReadOnlyList<NullableReviewNote> Entries);
+
+    [Fact]
+    public async Task Review_collections_require_every_entry_but_allow_optional_fields()
+    {
+        var client = new Client((_, _) => """{"entries":[{"note":null}]}""");
+        var result = await TechnicalReviewJson.ReadAsync<Assessment>(client, [new(ChatRole.User, "Review evidence")],
+            "review entries", _ => { }, default);
+        Assert.Null(Assert.Single(result.Entries).Note);
+        var schema = Assert.IsType<ChatResponseFormatJson>(client.Options[0].ResponseFormat).Schema!.Value;
+        Assert.Equal("object", schema.GetProperty("properties").GetProperty("entries").GetProperty("items").GetProperty("type").GetString());
+        var error = Assert.Throws<JsonException>(() => TechnicalReviewJson.ValidateDocument(
+            JsonSerializer.SerializeToElement(new { nested = new { entries = new object?[] { null, new { note = (string?)null }, null } } })));
+        Assert.Contains("$.nested.entries[0]", error.Message);
+        Assert.Contains("$.nested.entries[2]", error.Message);
+        Assert.DoesNotContain("entries[1]", error.Message);
+    }
+
     private sealed record NullableReviewNote(string? Note);
 
     [Fact]

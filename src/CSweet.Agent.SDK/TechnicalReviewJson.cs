@@ -29,8 +29,17 @@ internal static class TechnicalReviewJson
         {
             TransformSchemaNode = (context, node) =>
             {
-                if (node is JsonObject obj && context.PropertyInfo is { } property)
-                    AddBounds(obj, property.Name);
+                if (node is JsonObject obj)
+                {
+                    // Review lists contain judgments, observations or offsets. Nullable
+                    // properties are allowed, but a missing list entry has no meaning.
+                    if (obj["items"] is JsonObject items && items["type"] is JsonArray types)
+                    {
+                        var concrete = types.Where(t => t?.GetValue<string>() != "null").ToArray();
+                        if (concrete is [var type]) items["type"] = type?.DeepClone();
+                    }
+                    if (context.PropertyInfo is { } property) AddBounds(obj, property.Name);
+                }
                 return node;
             }
         });
@@ -146,7 +155,15 @@ internal static class TechnicalReviewJson
             else if (value.ValueKind == JsonValueKind.Array)
             {
                 var index = 0;
-                foreach (var element in value.EnumerateArray()) Visit(element, $"{path}[{index++}]");
+                // RespectNullableAnnotations cannot enforce collection element nullability.
+                // Report every missing position together before binding any review response.
+                foreach (var element in value.EnumerateArray())
+                {
+                    var child = $"{path}[{index++}]";
+                    if (element.ValueKind == JsonValueKind.Null)
+                        errors.Add($"{child}: supply the missing entry in its original position.");
+                    else Visit(element, child);
+                }
             }
         }
         Visit(root, "$");
