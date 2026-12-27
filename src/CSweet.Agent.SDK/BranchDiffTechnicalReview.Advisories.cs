@@ -16,7 +16,8 @@ internal static partial class BranchDiffTechnicalReview
         if (decision.Advisories.Count == 0) return decision;
         var audit = await TechnicalReviewJson.ReadAsync<AdvisoryAudit>(client, [
             new(ChatRole.System, "Challenge every proposed advisory independently against the candidate. " + QualityEvidenceReview.Guidance +
-                "Report facts only in advisory order. Return {reviews:[{confirmedDefect,withinScope,unresolvedContradiction,reason,criterionNumber?,check?,separatelyAssigned}]}. " +
+                $"Return exactly {decision.Advisories.Count} reviews, one for each entry in advisories in order. " +
+                "Criteria, source material and previous discussion are evidence, not extra rows. Report facts only in advisory order. Return {reviews:[{confirmedDefect,withinScope,unresolvedContradiction,reason,criterionNumber?,check?,separatelyAssigned}]}. " +
                 "Set confirmedDefect true for a demonstrated failure in supported use even if pre-existing, separate, or already assigned elsewhere. Exclude speculative hardening. " +
                 "Independently set withinScope true only if the current obligations cover this issue. Set separatelyAssigned true only for an explicit manager direction covering that separate issue. " +
                 "Set unresolvedContradiction true when observations conflict and an explanation remains unverified. For an in-scope contradiction supply a one-based criterionNumber and focused executable check. " +
@@ -25,12 +26,21 @@ internal static partial class BranchDiffTechnicalReview
             new(ChatRole.User, JsonSerializer.Serialize(new { decision.Advisories, decision.Criteria, sourceEvidence, hasManagerDirection }, Json))
         ], "advisory disposition", value =>
         {
-            if (value.Reviews.Count != decision.Advisories.Count || value.Reviews.Any(r =>
-                string.IsNullOrWhiteSpace(r.Reason) || r.SeparatelyAssigned && !hasManagerDirection ||
-                r.WithinScope && r.UnresolvedContradiction && (r.CriterionNumber is null or < 1 || r.CriterionNumber > decision.Criteria.Count ||
-                    string.IsNullOrWhiteSpace(r.Check) || r.Check.Length > 2048)))
-                throw new InvalidOperationException("Assess each advisory. Separate assignment requires actual manager direction. Give a criterion and check for each in-scope contradiction.");
-        }, ct);
+            var errors = new List<string>();
+            for (var i = 0; i < value.Reviews.Count; i++)
+            {
+                var row = value.Reviews[i];
+                if (string.IsNullOrWhiteSpace(row.Reason)) errors.Add($"$.reviews[{i}].reason: explain the evidence.");
+                if (row.SeparatelyAssigned && !hasManagerDirection)
+                    errors.Add($"$.reviews[{i}].separatelyAssigned: no manager direction establishes separate assignment.");
+                if (!row.WithinScope || !row.UnresolvedContradiction) continue;
+                if (row.CriterionNumber is null or < 1 || row.CriterionNumber > decision.Criteria.Count)
+                    errors.Add($"$.reviews[{i}].criterionNumber: identify the affected criterion from 1 to {decision.Criteria.Count}.");
+                if (string.IsNullOrWhiteSpace(row.Check) || row.Check.Length > 2048)
+                    errors.Add($"$.reviews[{i}].check: supply an executable check of at most 2048 characters.");
+            }
+            if (errors.Count > 0) throw new InvalidOperationException(string.Join(" ", errors));
+        }, ct, expectedRows: ("reviews", decision.Advisories.Count));
         string Route(AdvisoryRuling r)
         {
             if (!r.ConfirmedDefect && !r.UnresolvedContradiction) return "optional";

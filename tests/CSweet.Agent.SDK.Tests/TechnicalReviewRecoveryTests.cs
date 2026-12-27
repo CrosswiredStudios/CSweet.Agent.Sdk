@@ -41,6 +41,30 @@ public sealed class TechnicalReviewRecoveryTests
         Assert.Null(client.Options[0].MaxOutputTokens);
     }
 
+    [Fact]
+    public async Task Advisory_schema_tracks_the_input_count_and_corrects_unsupported_assignment()
+    {
+        var decision = new BranchDiffTechnicalReview.Decision("candidate", "target", true, "Reviewed", [])
+            { Advisories = ["First note", "Second note"] };
+        var client = new Client((call, messages) =>
+        {
+            if (call == 2) Assert.Contains("$.reviews[1].separatelyAssigned", messages.Last().Text);
+            return Encode(new { reviews = decision.Advisories.Select((note, index) => new {
+                confirmedDefect = false, withinScope = true, unresolvedContradiction = false, reason = note,
+                separatelyAssigned = index == 1 && call == 1 }) });
+        });
+        var result = await BranchDiffTechnicalReview.ReviewAdvisoriesAsync(decision, "Source", false, client, default);
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(decision.Advisories, result.Advisories);
+        foreach (var option in client.Options)
+        {
+            var schema = Assert.IsType<ChatResponseFormatJson>(option.ResponseFormat).Schema!.Value;
+            var rows = schema.GetProperty("properties").GetProperty("reviews");
+            Assert.Equal(2, rows.GetProperty("minItems").GetInt32());
+            Assert.Equal(2, rows.GetProperty("maxItems").GetInt32());
+        }
+    }
+
     private sealed record Assessment(IReadOnlyList<NullableReviewNote> Entries);
 
     [Fact]

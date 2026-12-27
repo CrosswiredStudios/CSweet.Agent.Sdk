@@ -26,7 +26,7 @@ public static class QualityEvidenceReview
         if (criteria.Count == 0) return [];
         var audit = await TechnicalReviewJson.ReadAsync<Audit>(client, [
             new(ChatRole.System, "Audit the proposed QA pass independently. " + Guidance +
-                "Assess only supplied criteria, in order. Return {assessments:[{supported:boolean,requiresJourney:boolean,reason:string}]}. " +
+                $"Return exactly {criteria.Count} assessments. " + "Assess only supplied criteria, in order. Return {assessments:[{supported:boolean,requiresJourney:boolean,reason:string}]}. " +
                 "Set requiresJourney when the criterion requires an ordered user flow. If independentRuns is supplied, only a single listed run for that criterion can prove the flow. " +
                 "A claimed pass, a plan or an absence of errors alone proves no behavior. Identify the specific observed support or missing measurement. " +
                 "Mark affected criteria unsupported when shared interface changes leave existing consumers untested, or required checks rely on local-only helpers or prebuilt output without a reproducible build. " +
@@ -36,7 +36,7 @@ public static class QualityEvidenceReview
             {
                 if (value.Assessments.Count != criteria.Count || value.Assessments.Any(a => string.IsNullOrWhiteSpace(a.Reason)))
                     throw new InvalidOperationException("Explain support for every criterion once, in order.");
-            }, ct, "QA evidence");
+            }, ct, "QA evidence", expectedRows: ("assessments", criteria.Count));
         var gaps = new List<string>();
         for (var i = 0; i < criteria.Count; i++)
         {

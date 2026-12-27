@@ -23,7 +23,7 @@ internal static class TechnicalReviewJson
     static TechnicalReviewJson() => Json.MakeReadOnly(populateMissingResolver: true);
     internal static async Task<T> ReadAsync<T>(IChatClient client, List<ChatMessage> messages,
         string operation, Action<T> validate, CancellationToken ct,
-        string reviewKind = "technical review")
+        string reviewKind = "technical review", (string Property, int Count)? expectedRows = null)
     {
         var schema = Json.GetJsonSchemaAsNode(typeof(T), new JsonSchemaExporterOptions
         {
@@ -46,6 +46,14 @@ internal static class TechnicalReviewJson
         // Every review requires a nonnull object below. Reflection-exported reference
         // roots otherwise allow null, which structured-output providers reject.
         schema["type"] = "object";
+        // Keep the provider schema, guidance and correction tied to the same input list.
+        // Tool-capable providers may treat the schema as guidance only.
+        if (expectedRows is { } rows)
+        {
+            var array = schema["properties"]![rows.Property]!.AsObject();
+            array["minItems"] = rows.Count;
+            array["maxItems"] = rows.Count;
+        }
         var options = new ChatOptions { ResponseFormat = ChatResponseFormat.ForJsonSchema(JsonSerializer.SerializeToElement(schema), "technical_review") };
         var originalMessages = messages.ToArray();
         for (var attempt = 0; attempt <= CorrectionLimit; attempt++)
@@ -56,6 +64,14 @@ internal static class TechnicalReviewJson
                 if (response.FinishReason == ChatFinishReason.Length) throw new JsonException("The response exhausted its output budget.");
                 if (response.Text.Length > ResponseCharacters) throw new JsonException($"$: response length {response.Text.Length} exceeds {ResponseCharacters} characters.");
                 using var document = JsonDocument.Parse(response.Text);
+                if (expectedRows is { } list && document.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    if (!document.RootElement.TryGetProperty(list.Property, out var entries) || entries.ValueKind != JsonValueKind.Array)
+                        throw new JsonException($"$.{list.Property}: expected {list.Count} ordered entries, received no array.");
+                    if (entries.GetArrayLength() != list.Count)
+                        throw new JsonException($"$.{list.Property}: expected {list.Count} entries, received {entries.GetArrayLength()}. " +
+                            "Assess only the original list in order. Keep related observations together in their corresponding entry.");
+                }
                 ValidateDocument(document.RootElement);
                 var value = document.RootElement.Deserialize<T>(Json) ?? throw new JsonException("No review object was returned.");
                 validate(value);
