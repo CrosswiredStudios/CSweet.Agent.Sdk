@@ -73,7 +73,7 @@ public static class DeliveryTaskTechnicalReview
             if (JsonSerializer.Serialize(accepted, Json) != JsonSerializer.Serialize(receipt, Json))
                 throw new InvalidOperationException("A concurrent review retained different file evidence; resume from the accepted ledger.");
         }
-        var candidateFingerprint = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { policy = "evidence-v2", scope, assignment.AssignmentRevision,
+        var candidateFingerprint = BranchDiffTechnicalReview.Hash(JsonSerializer.Serialize(new { policy = "evidence-v3", scope, assignment.AssignmentRevision,
             candidate.PublicationId, candidate.SourceBranch, candidate.CandidateCommitSha, candidate.PatchDigest, candidate.ChangedFiles,
             candidate.RemovedFiles, candidate.ImplementationEvidence, reviewContext }, Json));
         var historyKey = $"task-review-open:{item.Id:N}:{scope}";

@@ -44,22 +44,27 @@ internal static partial class BranchDiffTechnicalReview
         string Route(AdvisoryRuling r)
         {
             if (!r.ConfirmedDefect && !r.UnresolvedContradiction) return "optional";
-            if (!r.WithinScope) return hasManagerDirection && r.SeparatelyAssigned ? "assigned" : "owner";
+            if (!r.WithinScope) return hasManagerDirection && r.SeparatelyAssigned ? "assigned" : "separate";
             return r.UnresolvedContradiction ? "verify" : "repair";
         }
         var notes = decision.Advisories.Zip(audit.Reviews, (note, ruling) => (note, ruling, route: Route(ruling))).ToArray();
-        var issues = notes.Where(n => n.route is not ("optional" or "assigned")).ToArray();
+        // Keep the independent verdict, including any existing rejection or verification
+        // request. Ownership of unrelated observations is a separate follow-up.
+        decision = decision with
+        {
+            SeparateFindings = notes.Where(n => n.route == "separate")
+                .Select(n => n.note + " — " + n.ruling.Reason).Distinct().ToArray(),
+            Advisories = notes.Where(n => n.route is "optional" or "assigned").Select(n => n.note).ToArray()
+        };
+        var issues = notes.Where(n => n.route is "verify" or "repair").ToArray();
         if (issues.Length == 0) return decision;
-        var owner = issues.Where(n => n.route == "owner").Select(n => n.note + " — " + n.ruling.Reason).ToArray();
         var findings = decision.Findings.Concat(issues.Select(n => n.note + " — " + n.ruling.Reason +
             (n.route == "verify" ? " Check: " + n.ruling.Check : ""))).Distinct().ToArray();
         var verify = issues.FirstOrDefault(n => n.route == "verify").ruling;
         return decision with
         {
-            Approved = false, Findings = findings, OwnerFindings = owner,
-            Summary = owner.Length > 0 ? "Manager decision required. Assign or explicitly disposition the separate defect. " + owner[0]
-                : "Review found unresolved evidence. " + findings[0],
-            Advisories = notes.Where(n => n.route is "optional" or "assigned").Select(n => n.note).ToArray(),
+            Approved = false, Findings = findings,
+            Summary = "Review found unresolved evidence. " + findings[0],
             Criteria = decision.Criteria.Select((c, i) =>
                 issues.FirstOrDefault(n => n.ruling.WithinScope && n.ruling.CriterionNumber == i + 1).ruling is { } gap
                     ? c with { Satisfied = false, Evidence = gap.Reason } : c).ToArray(),

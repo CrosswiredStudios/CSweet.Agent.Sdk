@@ -1,4 +1,6 @@
 using System.Text.Json;
+using CSweet.Agent.Testing;
+using Microsoft.Extensions.AI;
 using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Agent.SDK.Tests;
@@ -7,7 +9,16 @@ public sealed class DeliveryReviewStageBoundaryTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    [Theory]
+    private sealed class Reviewer(IChatClient client) : CSweetAgentBase
+    {
+        public override string AgentId => "com.example.review";
+        public override string Version => "1.0.0";
+        protected override Task<AgentWorkResult> ExecuteCapabilityCoreAsync(AgentCapabilityRequest request,
+            AgentRuntimeContext context, CancellationToken token) =>
+            DeliveryTaskTechnicalReview.ExecuteAsync(request.Arguments.Deserialize<WorkExecutionAssignment>(Json)!, context, client, token);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
     [InlineData("ready", true)]
     [InlineData("code-defect", false)]
     [InlineData("validation-missing", false)]
@@ -18,6 +29,7 @@ public sealed class DeliveryReviewStageBoundaryTests
         var assignment = JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with {
             Scope = "Task", ItemId = itemId, BoardId = Guid.NewGuid(), SprintId = Guid.NewGuid(), SprintExecutionId = Guid.NewGuid(),
             PolicyRevisionId = Guid.NewGuid(), StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
+            Item = JsonSerializer.SerializeToElement(new {}), Input = JsonSerializer.SerializeToElement(new {}),
             AssignmentRevision = 1, PlanningRevision = 1, StageKey = "technical-review", DeliveryPlanId = plan };
         var item = JsonSerializer.Deserialize<WorkItem>("{}")! with {
             Id = itemId, PlanningRevision = 1, Planning = new(["Pin Phaser"], [criterion]),
@@ -47,6 +59,8 @@ public sealed class DeliveryReviewStageBoundaryTests
         var defect = new BranchDiffTechnicalReview.Issue("package.json", scenario == "code-defect" ? "Phaser uses a range" : "Focused installed-version check is missing",
             "Visible candidate evidence", "Correct the candidate pin or provide the required executed check");
         using var client = new BranchDiffTechnicalReviewTests.Client((messages, input) => {
+            if (input.TryGetProperty("advisories", out _))
+                return """{"reviews":[{"confirmedDefect":false,"withinScope":false,"unresolvedContradiction":true,"reason":"The before record has nonzero counters but no required check depends on absolute counts.","separatelyAssigned":false},{"confirmedDefect":true,"withinScope":false,"unresolvedContradiction":false,"reason":"The unrelated export link returns 404.","separatelyAssigned":false}]}""";
             if (input.TryGetProperty("page", out _))
                 return JsonSerializer.Serialize(new BranchDiffTechnicalReview.PageContent("Candidate pin/lockfile inspected; integration remains downstream.",
                     approved ? [] : [defect], ["No integrated target revision is claimed by candidate review."], []), Json);
@@ -57,16 +71,21 @@ public sealed class DeliveryReviewStageBoundaryTests
             var findings = input.GetProperty("findings").EnumerateArray().ToArray();
             return JsonSerializer.Serialize(new BranchDiffTechnicalReview.FinalJudgment("Candidate obligations reviewed; platform integration and QA remain downstream.", [],
                 findings.Select(x => new BranchDiffTechnicalReview.ResolutionJudgment("unresolved", "Actual candidate defect remains", [0])).ToArray(),
-                [new(approved, approved ? "Exact candidate pin and lockfile with supplied focused validation; integration and QA are pending downstream." : "Required candidate evidence is unsatisfied.", [0])]), Json);
+                [new(approved, approved ? "Exact candidate pin and lockfile with supplied focused validation; integration and QA are pending downstream." : "Required candidate evidence is unsatisfied.", [0])])
+                { Advisories = ["restart-before reports launches:1/restores:1", "Export link is broken"] }, Json);
         });
-        var result = await DeliveryTaskTechnicalReview.ExecuteAsync(assignment, runtime.CreateContext(), client, default);
-        Assert.True(result.Succeeded);
+        var result = await new AgentTestHost(new Reviewer(client), runtime)
+            .ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+        Assert.True(result.Succeeded, result.Error);
         var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
         Assert.Equal(approved ? "approved" : "rejected", outcome.OutcomeCode);
         Assert.Equal(criterion, outcome.Output.GetProperty("criteria")[0].GetProperty("criterionText").GetString());
         Assert.Equal(reference.CandidateCommitSha, outcome.Output.GetProperty("sourceCommitSha").GetString());
         Assert.Equal(reference.TargetCommitSha, outcome.Output.GetProperty("targetCommitSha").GetString());
-        Assert.Equal(2, client.Calls); Assert.Equal(2, reads.Count); Assert.Equal(2, saved.Count);
+        Assert.Empty(outcome.Output.GetProperty("ownerFindings").EnumerateArray());
+        Assert.Equal(2, outcome.Output.GetProperty("separateFindings").GetArrayLength());
+        Assert.DoesNotContain("restart-before", outcome.Summary);
+        Assert.Equal(3, client.Calls); Assert.Equal(2, reads.Count); Assert.Equal(2, saved.Count);
         Assert.Equal(reads[0], saved[0]);
     }
 }

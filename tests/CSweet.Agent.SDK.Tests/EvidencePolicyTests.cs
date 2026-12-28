@@ -39,12 +39,44 @@ public sealed class EvidencePolicyTests
                 unresolvedContradiction = false, separatelyAssigned = attempts != 3, reason = "Separate issue." } } }));
         var held = await BranchDiffTechnicalReview.ReviewAdvisoriesAsync(proposal, "No direction.", false, client, default);
         Assert.Equal(3, attempts);
-        Assert.False(held.Approved);
-        Assert.Single(held.OwnerFindings);
+        Assert.True(held.Approved);
+        Assert.Empty(held.OwnerFindings);
+        Assert.Contains("Separate issue.", Assert.Single(held.SeparateFindings));
         var assigned = await BranchDiffTechnicalReview.ReviewAdvisoriesAsync(proposal, "Manager assigned the separate defect.",
             false, client, default, hasManagerDirection: true);
         Assert.True(assigned.Approved);
+        Assert.Empty(assigned.SeparateFindings);
         Assert.Single(assigned.Advisories);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Unrelated_observation_preserves_the_in_scope_repair_or_measurement(bool contradiction)
+    {
+        var proposal = new BranchDiffTechnicalReview.Decision("source", "target", true, "Checked", [])
+        {
+            Advisories = ["Initial counter unclear", "Displayed balance is stale"],
+            Criteria = [new("Show the updated balance", true, "Refund succeeded", [0])]
+        };
+        using var client = new BranchDiffTechnicalReviewTests.Client((_, _) => JsonSerializer.Serialize(new
+        {
+            reviews = new object[]
+            {
+                new { confirmedDefect = false, withinScope = false, unresolvedContradiction = true,
+                    reason = "No required observation depends on the initial count." },
+                new { confirmedDefect = !contradiction, withinScope = true, unresolvedContradiction = contradiction,
+                    criterionNumber = 1, check = "Measure displayed balance immediately after refund.",
+                    reason = "Displayed balance diverges from the account." }
+            }
+        }));
+        var result = await BranchDiffTechnicalReview.ReviewAdvisoriesAsync(proposal, "Source", false, client, default);
+        Assert.False(result.Approved);
+        Assert.False(Assert.Single(result.Criteria).Satisfied);
+        Assert.Contains("counter", Assert.Single(result.SeparateFindings));
+        Assert.Contains("balance", Assert.Single(result.Findings));
+        Assert.Equal(contradiction, result.VerificationRequest != null);
+        Assert.Empty(result.OwnerFindings);
     }
 
     [LocalFact, Trait("Category","LocalInference")]
@@ -82,7 +114,7 @@ public sealed class EvidencePolicyTests
         };
         var held = await BranchDiffTechnicalReview.ReviewAdvisoriesAsync(separate,
             "Normal checkout sent two charges. Reproduced twice. No owner or disposition recorded.", false, client, default);
-        Assert.True(held.OwnerFindings.Count == 1, JsonSerializer.Serialize(held));
+        Assert.True(held.Approved && held.SeparateFindings.Count == 1 && held.OwnerFindings.Count == 0, JsonSerializer.Serialize(held));
     }
 
     internal sealed class LocalFactAttribute : FactAttribute

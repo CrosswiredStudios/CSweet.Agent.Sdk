@@ -59,6 +59,7 @@ internal static partial class BranchDiffTechnicalReview
         public IReadOnlyList<string> Advisories { get; init; } = [];
         public VerificationRequest? VerificationRequest { get; init; }
         public IReadOnlyList<string> OwnerFindings { get; init; } = [];
+        public IReadOnlyList<string> SeparateFindings { get; init; } = [];
         [System.Text.Json.Serialization.JsonIgnore]
         internal IReadOnlyList<Issue> OpenFindings { get; init; } = [];
     }
