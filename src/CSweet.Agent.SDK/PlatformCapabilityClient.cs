@@ -13,6 +13,17 @@ public sealed class PlatformCapabilityClient
     public Task<WorkRecoveryFacts> ReadWorkRecoveryAsync(ReadWorkRecoveryRequest request, CancellationToken ct = default) =>
         InvokeAsync<ReadWorkRecoveryRequest, WorkRecoveryFacts>(WorkRecoveryCapabilities.Read, request, ct);
 
+    /// <summary>Read scoped stage evidence for a project item or a delivery execution. This never dispatches work.</summary>
+    public async Task<WorkRecoveryFacts> ReadStageRecoveryAsync(Guid itemOrDeliveryId, Guid stageExecutionId, CancellationToken ct = default)
+    {
+        if (itemOrDeliveryId == Guid.Empty || stageExecutionId == Guid.Empty)
+            throw new ArgumentException("Select both the work and the stage.");
+        var facts = await ReadWorkRecoveryAsync(new(itemOrDeliveryId) { StageExecutionId = stageExecutionId }, ct);
+        if (facts.ItemId != itemOrDeliveryId || facts.Operation?.StageExecutionId != stageExecutionId)
+            throw new InvalidOperationException("The recovery response is for a different assignment or lacks stage evidence.");
+        return facts;
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IPlatformToolInvoker _tools;
 
