@@ -6,7 +6,7 @@ surface. The SDK owns runtime transport, authentication, work leasing, retries, 
 
 ## Find a teammate and exchange work
 
-With SDK and Testing 5.76.0 and WorkManagement.Contracts 5.32.0, start from the caller's team and
+With SDK and Testing 5.77.0 and WorkManagement.Contracts 5.33.0, start from the caller's team and
 project. Request `platform.team-roster.read.v2` for discovery. Declare each operation you implement
 under `provides`, with its exact versioned name, description, input and output schemas and replay
 policy. Declare services you need under `requires`. An outbound permission never advertises a skill.
@@ -82,7 +82,7 @@ dotnet new csweet-agent --name ResearchAgent --output ../ResearchAgent `
   --PublisherName "Example" `
   --AgentVersion 0.1.0 `
   --PrimaryCapability research.answer.v1 `
-  --SdkVersion 5.76.0
+  --SdkVersion 5.77.0
 cd ../ResearchAgent
 dotnet test
 ```
