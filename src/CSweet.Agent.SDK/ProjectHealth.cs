@@ -33,8 +33,15 @@ public sealed record ProjectDiagnosticsPage(IReadOnlyList<ProjectDiagnosticEvide
     public IncidentCurrentState? CurrentState { get; init; }
 }
 public sealed record IncidentDocumentReference(Guid ArtifactId, Guid RevisionId, string Digest);
+/// <summary>One current prerequisite, supplied by Headquarters. A direction never grants spending,
+/// document acceptance or another operation's authority. Re-read before applying a response.</summary>
+public sealed record IncidentDecisionTarget(string Kind, Guid SourceId, long Revision, string Requirement,
+    string Effect, Guid? RequiredRespondentId = null);
 public sealed record IncidentCurrentState(string Hash, string ProjectName,
-    IReadOnlyList<ProjectDiagnosticEvidence> Facts, IReadOnlyList<IncidentDocumentReference> Documents);
+    IReadOnlyList<ProjectDiagnosticEvidence> Facts, IReadOnlyList<IncidentDocumentReference> Documents)
+{
+    public IncidentDecisionTarget? DecisionTarget { get; init; }
+}
 public sealed record IncidentResolutionOption(string Id, string Label, string Description, string IntendedOutcome);
 public sealed record IncidentOwnerReport(string Title, string Summary, string Recovery, string NextStep,
     IReadOnlyList<IncidentResolutionOption> Options, string RecommendedOptionId, string SourceHash)
@@ -43,6 +50,7 @@ public sealed record IncidentOwnerReport(string Title, string Summary, string Re
     public bool? RequiresOwnerInput { get; init; }
     /// <summary>The specific decision, approval, missing fact or external action only the owner can supply.</summary>
     public string? OwnerInputReason { get; init; }
+    public IncidentDecisionTarget? DecisionTarget { get; init; }
 }
 public sealed record UpdateManagementIncidentPresentation(Guid IncidentId, long ExpectedRevision,
     string IdempotencyKey, IncidentOwnerReport? OwnerReport = null, Guid? ResolutionDecisionId = null,

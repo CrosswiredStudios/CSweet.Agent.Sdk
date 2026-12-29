@@ -30,6 +30,8 @@ public static class ManagerIncidentCoordinator
     // Legacy API retained for compatibility; generation now follows caller cancellation.
     public static readonly TimeSpan ModelTimeout = TimeSpan.FromMinutes(5);
     public const string PersonalCommitmentPrefix = "incident-resolution:";
+    /// <summary>Use only for a reminder whose entire purpose is observing completion of the linked work item.</summary>
+    public const string TrackCompletionPurpose = "track-work-item-completion";
     public static bool IsIncidentCommitment(PersonalTodoItem item) => item.CorrelationId?.StartsWith(PersonalCommitmentPrefix, StringComparison.Ordinal) == true;
 
     public static async Task<PersonalTodoResult?> HandlePersonalCommitmentAsync(CSweetManagerAgentBase agent, PersonalTodoItem item,
@@ -126,6 +128,11 @@ public static class ManagerIncidentCoordinator
                 Routine investigation, checking a retry, coordinating recovery and monitoring are your work.
                 For those return requiresOwnerInput:false, ownerInputReason:null, options:[], recommendedOptionId:"".
                 A failed model call or an unconfirmed fix alone is not an owner decision.
+                Only the supplied prerequisite can justify an owner question. If absent, keep recovery
+                with the team. For clarification, identify the specific missing fact that would change
+                this operation. A denial is not permission to request expanded rights. Use available
+                alternatives first. Do not turn a separate decision, document or reminder into a choice.
+                A direction does not grant spending, new access, or approval of another operation.
                 Use the specific stopped collaboration or task to say which operation stopped, its recorded reason,
                 the work affected, and who owns the next step. A blocked or cancelled session alone does not
                 establish disagreement. Missing operational detail belongs with the employee who owns that work.
@@ -143,7 +150,9 @@ public static class ManagerIncidentCoordinator
                 """),
             new ChatMessage(ChatRole.User, JsonSerializer.Serialize(new { responsibility, identity = context.Identity,
                 current = state.Facts, documents,
-                historical = review.Diagnostics.Evidence.DistinctBy(x => x.Detail),
+                prerequisite = state.DecisionTarget is { } target ? new { target.Requirement, target.Effect } : null,
+                historical = review.Diagnostics.Evidence.Where(x => state.Facts.Any(f => f.SourceId == x.SourceId))
+                    .DistinctBy(x => x.Detail),
                 limitations = review.Diagnostics.Limitations,
                 moreEvidenceExists = review.Diagnostics.NextOffset.HasValue,
                 incident = new { review.Incident.Id, review.Incident.WorkstreamId, review.Incident.Status,
@@ -151,7 +160,18 @@ public static class ManagerIncidentCoordinator
                     MissingEvidence = review.Incident.MissingEvidence } }, CSweetAgentBase.SerializerOptions))
         ], new ChatOptions { Tools = [] }, deadline.Token);
         var report = ParseReport(response.Text, state.Hash);
-        return report;
+        return BindReport(review, report);
+    }
+
+    /// <summary>Bind the agent's judgment to the authorized input. A model cannot choose identifiers.</summary>
+    public static IncidentOwnerReport BindReport(ManagerIncidentContext review, IncidentOwnerReport report)
+    {
+        var state = review.Diagnostics.CurrentState ?? throw new InvalidOperationException("Read current incident evidence first.");
+        if (report.SourceHash != state.Hash) throw new ArgumentException("Read the changed incident evidence before reporting.");
+        if (report.RequiresOwnerInput != true) return report with { DecisionTarget = null };
+        if (state.DecisionTarget is not { } target || report.DecisionTarget is not null && report.DecisionTarget != target)
+            return FactualFallback(review)!;
+        return report with { DecisionTarget = target };
     }
 
     public static IncidentOwnerReport ParseReport(string text, string sourceHash)
@@ -163,7 +183,7 @@ public static class ManagerIncidentCoordinator
         ValidateReport(report with { SourceHash = sourceHash });
         if (report.RequiresOwnerInput is null)
             throw new ArgumentException("The manager must distinguish owner input from routine recovery.");
-        return report with { SourceHash = sourceHash };
+        return report with { SourceHash = sourceHash, DecisionTarget = null };
     }
 
     public static void ValidateReport(IncidentOwnerReport report)
@@ -300,7 +320,7 @@ public static class ManagerIncidentCoordinator
             { report = FactualFallback(new(incident, diagnostics, $"incident-report:{incident.Id:N}")); }
             if (report is not null)
                 await context.Platform.ProjectHealth.UpdatePresentationAsync(new(incident.Id, incident.Revision,
-                    $"owner-report:{incident.Id:N}:{diagnostics.CurrentState!.Hash}", report), token);
+                    $"owner-report:{incident.Id:N}:{diagnostics.CurrentState!.Hash}", BindReport(new(incident, diagnostics, $"incident-report:{incident.Id:N}"), report)), token);
             return true;
         }
         if (envelope.EventType != CommunicationEvents.MessageReceived) return false;

@@ -4,6 +4,48 @@ This guide takes a .NET developer from an empty directory to an agent that can b
 imported by C-Sweet. C-Sweet agents are ordinary hosted .NET applications with a small callback
 surface. The SDK owns runtime transport, authentication, work leasing, retries, and shutdown.
 
+## Find a teammate and exchange work
+
+With SDK and Testing 5.76.0 and WorkManagement.Contracts 5.32.0, start from the caller's team and
+project. Request `platform.team-roster.read.v2` for discovery. Declare each operation you implement
+under `provides`, with its exact versioned name, description, input and output schemas and replay
+policy. Declare services you need under `requires`. An outbound permission never advertises a skill.
+
+```csharp
+var team = await context.Platform.DiscoverAsync(
+    new TeamRosterV2Request(teamId, workstreamId), requiredCapability, cancellationToken);
+var candidates = team.Where(candidate => candidate.Eligible).ToList();
+```
+
+Keep the agent's judgment about relevance separate from these checks. Discovery reads all pages
+of one revision and retries a changed roster once. On conflict, read the team again before making
+a request. Use the selected member's employee ID. Never infer authority from a display name.
+
+| Diagnostic | Action |
+| --- | --- |
+| `self`, `no_installation`, `outside_assignment` | Consult an eligible teammate in the current scope. |
+| `legacy_roster` | Obtain a current roster from an upgraded host before relying on typed offers. |
+| `capability_or_version_missing`, `ambiguous_offer`, `unknown_replay_policy` | Check the exact version, unique declaration and idempotency mode. Test the callback before shipping. |
+| `grant_required` | Have the owner review the permission in Installed Agents or choose an authorized peer. |
+| `runtime_unavailable` | Recheck eligibility after recovery. Never issue an execution promise from an offer. |
+
+For a consultation from a chat turn, use `context.Platform.Communication.StartCoordinationAsync`
+with the real source IDs and a stable key. Request `communication.coordination.start.v1` on the
+sender. The receiver subscribes to `com.csweet.agent.coordination.turn-requested.v1`, implements
+`HandleCoordinationTurnAsync` and requests `communication.coordination.respond.v1`. The SDK
+correlates the reply. For work already on a board, use the work-item or board overload and its
+corresponding grant. A clarification cannot authorize execution or grant access to a document.
+Use the assigned execution callback only with a current lease and a granted `work.execution.run`.
+
+The generated starter can clarify a request without a reasoning service. Configure a provider
+before asking it to make judgments. Implement domain work in the agent and keep the public
+request, evidence and replay rules unchanged. Use `WorkExecutionAssignment.ResultContract` when
+present. Its version, permitted outcomes and schema come from the host. `CorrectTaskResultAsync`
+can repair a rejected representation once within the current attempt using the retained evidence.
+Do not regenerate work or invent a missing observation. A second invalid submission returns
+`execution.validation`. Older assignments can omit the optional contract. Headquarters checks
+the submitted result and current document authority independently.
+
 ## Choose the platform architecture first
 
 A high-quality agent is usually small orchestration code over C-Sweet's durable systems. Choose the
@@ -40,7 +82,7 @@ dotnet new csweet-agent --name ResearchAgent --output ../ResearchAgent `
   --PublisherName "Example" `
   --AgentVersion 0.1.0 `
   --PrimaryCapability research.answer.v1 `
-  --SdkVersion 5.74.0
+  --SdkVersion 5.76.0
 cd ../ResearchAgent
 dotnet test
 ```
@@ -292,6 +334,15 @@ Classify failures by what the workflow should do, not only by the concrete CLR e
 
 User-facing errors should say what was preserved, what did not happen, and what can unblock the next
 attempt. Keep full diagnostic exceptions in runtime logs rather than the conversation.
+
+### Reporting a decision as a manager
+
+Use `CSweetManagerAgentBase` for manager responsibilities. Its `ManagerIncidentCoordinator` handles the reporting wake and authenticated reply before specialist intake. The installation needs the project health reads plus presentation and resolution grants. A wake carries identifiers. Always read the current incident and its diagnostics.
+
+- Let the agent judge whether a person must act. `IncidentCurrentState.DecisionTarget` identifies the only prerequisite eligible for this report. Explain what the team can still do, the consequence of each option and who has to decide. Do not ask a model to invent identities, revisions or source hashes.
+- With a custom reporter, use `ManagerIncidentCoordinator.BindReport` on the same `ManagerIncidentContext` used for judgment. A missing target calls for a factual status and manager investigation. Read fresh state after an evidence mismatch. Do not use a different ticket or a broad project decision as a substitute.
+- A selected option conveys direction. Every operation still needs its normal authorization and idempotency key. Keep the recorded outcome separate from proof that the underlying work finished. Redelivering a handled answer returns its saved result.
+- Only set `PersonalTodoWorkContext.Purpose` to `ManagerIncidentCoordinator.TrackCompletionPurpose` when the entire reminder is to observe completion of a single project work item. Supply the exact workstream, standard board and work item identifiers. Independent checks, reviews and approvals need their own evidence and must keep their own purpose.
 
 ## 8. Test without C-Sweet
 

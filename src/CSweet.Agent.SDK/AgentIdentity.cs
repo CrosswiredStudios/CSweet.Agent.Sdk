@@ -63,6 +63,8 @@ public sealed record AgentTeammate(
     string Presence)
 {
     public Guid? AgentInstallationId { get; init; }
+    /// <summary>Null means an older roster. Permission requests are never offers.</summary>
+    public IReadOnlyList<TeamOffer>? Offers { get; init; }
     public IReadOnlyList<string> EffectiveCapabilities { get; init; } = [];
     public string RuntimeEligibility { get; init; } = "Unknown";
     public bool IsAvailable { get; init; } = true;

@@ -24,6 +24,21 @@ public sealed class EvidencePolicyTests
         Assert.Equal(gaps, errors.Count);
     }
 
+    [LocalFact, Trait("Category", "LocalInference")]
+    public async Task Focused_checks_can_use_direct_measurements_but_never_infer_them_from_a_visible_page()
+    {
+        using var client = new Inference();
+        foreach (var measured in new[] { false, true })
+        {
+            var evidence = Complete + (measured ? " Network recorder counted 0 external media requests throughout this session." : "");
+            var errors = await QualityEvidenceReview.GapsAsync(client,
+                ["The session makes zero external media requests.", Journey], "Proposed pass",
+                "List visible.", default, new Dictionary<int,string> { [1] = evidence });
+            if (measured) Assert.Empty(errors);
+            else Assert.Contains(errors, e => e.StartsWith("Criterion 1", StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public async Task Scope_does_not_erase_a_confirmed_defect_or_grant_manager_authority()
     {

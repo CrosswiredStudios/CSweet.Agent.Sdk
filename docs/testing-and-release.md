@@ -1,5 +1,31 @@
 # Testing, importing, and releasing an agent
 
+## First contact with a generated specialist
+
+Run these commands from the SDK repository using a feed containing SDK and Testing 5.76.0
+and WorkManagement.Contracts 5.32.0. Use a disposable output folder outside the repository.
+
+```powershell
+dotnet new install ./templates/CSweet.Agent.Template
+$peer = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+dotnet new csweet-agent --name Observer --output $peer --AgentId com.example.observer --DisplayName Observer --PublisherId com.example --PublisherName Example --PrimaryCapability sample.observation.v1
+dotnet test $peer -c Release
+dotnet run --project "$peer/src/Observer" -c Release --no-build -- --self-test
+$env:CSWEET_TEST_SPECIALIST = "$peer/src/Observer/bin/Release/net10.0/Observer.dll"
+$env:CSWEET_TEST_MANIFEST = "$peer/csweet-plugin.json"
+dotnet test ./samples/FirstContact -c Release --filter Category=AgentHarness
+```
+
+The requester uses only public packages. The test host loads the generated assembly after
+compilation. A simulated roster offers an incompatible version first. The requester sends its
+actual question to the eligible specialist on page two. Two fresh receivers handle the same
+turn and produce one distinct response. Missing permission and unavailable runtime cases must
+produce zero starts. The generated handler also runs against its declared schemas via
+`CooperationProbe.CheckOfferAsync`. Use disposable inputs for this probe because it executes code.
+Use `CooperationProbe.ReplayTurnAsync` to verify correlation and replay on a new host.
+These deterministic checks use a simulated broker. Test real grants, work leases and live
+judgment separately before enabling a production workflow.
+
 ## Local verification
 
 The generated repository makes this the primary gate:
@@ -96,7 +122,7 @@ reviewed revision.
 
 ## Testing SDK deliveries in a standalone checkout
 
-Reference `CSweet.Agent.Testing` 5.74.0 from the test project. Create an `AgentTestRuntime`, register the platform capabilities the scenario expects, and pass it with a real agent instance to `AgentTestHost`. Use `DeliverEventAsync` for work notifications or `DeliverCoordinationTurnAsync` for a turn with a known session revision. The host routes through the same dispatcher as the worker, including personal-work claiming, retry resolution and result submission. Inspect the requests accepted by your fixtures. Supply the same event ID to test redelivery. To simulate restart, construct a new agent and host over the retained fixture state.
+Reference `CSweet.Agent.Testing` 5.76.0 from the test project. Create an `AgentTestRuntime`, register the platform capabilities the scenario expects, and pass it with a real agent instance to `AgentTestHost`. Use `DeliverEventAsync` for work notifications or `DeliverCoordinationTurnAsync` for a turn with a known session revision. The host routes through the same dispatcher as the worker, including personal-work claiming, retry resolution and result submission. Inspect the requests accepted by your fixtures. Supply the same event ID to test redelivery. To simulate restart, construct a new agent and host over the retained fixture state.
 
 For stateful scenarios, construct `new OperatingStateFixture(runtime)` before creating the host. Use `fixture.Seed("pitch", new { stage = "review" }, revision: 7)` for a payload or `fixture.Seed(checkpoint)` to preserve the metadata in an `AgentOperatingStateResponse`. The SDK client reads missing keys as null and submits updates against the expected revision. A retry of the same mutation returns its original result even after a newer write. Reusing its key with different content raises a conflict. Read the final value through `context.Platform.ReadOperatingStateAsync<T>("pitch")`.
 
@@ -106,7 +132,7 @@ A missing capability fails the delivery even if a callback recovers from the den
 
 ## Evaluating agent behavior
 
-`CSweet.Agent.Testing` 5.74.0 builds on Microsoft Agent Framework evaluation. Keep deterministic state assertions first, and use these tools for what only a call record or a model can judge.
+`CSweet.Agent.Testing` 5.76.0 builds on Microsoft Agent Framework evaluation. Keep deterministic state assertions first, and use these tools for what only a call record or a model can judge.
 
 **Record what the agent tried.** `AgentTestRuntime.Calls` lists every capability call in order, with its arguments and either the fixture's result or the error raised. Calls to unregistered capabilities and failing fixtures are included.
 

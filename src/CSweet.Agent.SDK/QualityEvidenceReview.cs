@@ -28,6 +28,8 @@ public static class QualityEvidenceReview
             new(ChatRole.System, "Audit the proposed QA pass independently. " + Guidance +
                 $"Return exactly {criteria.Count} assessments. " + "Assess only supplied criteria, in order. Return {assessments:[{supported:boolean,requiresJourney:boolean,reason:string}]}. " +
                 "Set requiresJourney when the criterion requires an ordered user flow. If independentRuns is supplied, only a single listed run for that criterion can prove the flow. " +
+                "The zero-based keys in independentRuns bind ordered journeys. For each focused check, inspect direct measurements anywhere in this same candidate review, including inside those runs. A focused fact need not have its own run key. " +
+                "For example, a measured resource count can answer a resource question. A visible page alone cannot. Compare exact data, source and scope. Never transfer a verdict, assume an unmeasured fact or combine journeys. " +
                 "A claimed pass, a plan or an absence of errors alone proves no behavior. Identify the specific observed support or missing measurement. " +
                 "Mark affected criteria unsupported when shared interface changes leave existing consumers untested, or required checks rely on local-only helpers or prebuilt output without a reproducible build. " +
                 "Distinguish a missing test prerequisite from a demonstrated product failure."),

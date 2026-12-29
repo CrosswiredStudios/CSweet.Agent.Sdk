@@ -177,12 +177,32 @@ public abstract partial class CSweetAgentBase : ICSweetAgent
             if (assignment.Scope == WorkExecutionScopes.Task)
             {
                 assignment.RequireTaskScope();
-                return await ExecuteCapabilityCoreAsync(request, context, cancellationToken);
+                var contract = assignment.ResultContract;
+                if (contract != null && (contract.Version != WorkSchema.Version ||
+                    WorkSchema.CheckDefinition(contract.SchemaJson) != null))
+                    return AgentWorkResult.Failure("Unsupported task result contract.", WorkResultContract.RejectionCode);
+                var result = await ExecuteCapabilityCoreAsync(request, context, cancellationToken);
+                if (result.Succeeded && contract?.CheckSubmission(assignment, result.Value) is { } error)
+                {
+                    // Only repair the proposed result. Never rerun the task or its effects.
+                    var corrected = await CorrectTaskResultAsync(assignment, result, error, context, cancellationToken);
+                    if (corrected is null)
+                        return AgentWorkResult.Failure(error.ToString(), WorkResultContract.RejectionCode);
+                    if (corrected.Succeeded && contract.CheckSubmission(assignment, corrected.Value) is { } repeated)
+                        return AgentWorkResult.Failure(repeated.ToString(), WorkResultContract.RejectionCode);
+                    return corrected;
+                }
+                return result;
             }
             return await ExecuteDeliveryScopeAsync(assignment, context, cancellationToken);
         }
         return await ExecuteCapabilityCoreAsync(request, context, cancellationToken);
     }
+
+    /// <summary>Optionally revise a rejected proposal once using retained evidence. Do not repeat domain effects.</summary>
+    protected virtual Task<AgentWorkResult?> CorrectTaskResultAsync(WorkExecutionAssignment assignment,
+        AgentWorkResult proposed, WorkContractError error, AgentRuntimeContext context, CancellationToken token) =>
+        Task.FromResult<AgentWorkResult?>(null);
 
     /// <summary>Executes a delivery-plan review using its real aggregate identity and exact candidate.</summary>
     protected virtual Task<AgentWorkResult> ExecuteDeliveryScopeAsync(WorkExecutionAssignment assignment,

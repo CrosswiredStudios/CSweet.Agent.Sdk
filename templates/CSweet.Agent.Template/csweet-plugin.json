@@ -105,6 +105,18 @@
   ],
   "requires": [
     {
+      "name": "work.board.read",
+      "scope": "organization",
+      "purpose": "Verify the requesting board manager before answering a planning consultation.",
+      "modelVisible": false
+    },
+    {
+      "name": "platform.team-roster.read.v2",
+      "scope": "organization",
+      "purpose": "Find compatible teammates within the authorized workstream.",
+      "modelVisible": false
+    },
+    {
       "name": "work.calendar.read.v1",
       "scope": "organization",
       "purpose": "Operate the business calendar within ownership and reporting authority."

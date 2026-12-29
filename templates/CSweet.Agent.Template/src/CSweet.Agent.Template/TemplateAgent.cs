@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using Microsoft.Extensions.AI;
 
 namespace CSweet.Agent.Template;
 
@@ -16,6 +17,35 @@ public sealed class TemplateAgent : CSweetAgentBase
     protected override AgentConfigurationBuilder Configure(AgentConfigurationBuilder builder) => builder
         .LlmProvider("llmProviderId", "Reasoning service", required: false)
         .LlmModel("llmModel", "Reasoning model", "llmProviderId", required: false);
+
+    public override async Task<AgentCoordinationTurnResult> HandleCoordinationTurnAsync(
+        AgentCoordinationTurnRequest request, AgentRuntimeContext context, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (WorkContributions.IsReply(request))
+            return await WorkContributions.ReceiveAsync(request, context, token);
+        if (Settings.GetGuid("llmProviderId") is not { } provider)
+            return request.IsFinalization
+                ? AgentCoordinationTurnResult.Blocked("Configure a reasoning service to answer this consultation.")
+                : AgentCoordinationTurnResult.Continue(
+                    $"I can process a text input through {PrimaryCapability}. Which input needs processing? " +
+                    "For an assessment, the installation owner must configure a reasoning service.");
+        var model = new AgentLlmSelection(provider, Settings.GetString("llmModel"));
+        var last = request.Transcript.LastOrDefault(t => t.SpeakerOrganizationUserId == request.Counterpart.OrganizationUserId);
+        if (last?.Artifact?.Type == WorkContributions.RequestType)
+            return await WorkContributions.ExecuteAsync(request, context, model, PrimaryCapability, null, token);
+        if (last?.Artifact != null)
+            return AgentCoordinationTurnResult.Blocked("This consultation requires an unsupported artifact type.");
+
+        var response = await context.CreateChatClient(model).GetResponseAsync([
+            new ChatMessage(ChatRole.System, "Give concise advice within your declared capability. Use only the supplied facts. Identify missing information. Never claim to execute work, approve a decision or read a document."),
+            new ChatMessage(ChatRole.User, JsonSerializer.Serialize(new { capability = PrimaryCapability,
+                request.Subject, request.Objective, request.SuccessCriteria, question = last?.Content }))
+        ], cancellationToken: token);
+        return string.IsNullOrWhiteSpace(response.Text)
+            ? AgentCoordinationTurnResult.Blocked("The reasoning service returned no assessment.")
+            : AgentCoordinationTurnResult.Completed(response.Text);
+    }
 
     public override Task<CSweet.WorkManagement.Contracts.DelegationResponse> HandleDelegationReceivedAsync(
         CSweet.WorkManagement.Contracts.DelegationSnapshot delegation, AgentRuntimeContext context, CancellationToken cancellationToken) =>
