@@ -25,6 +25,21 @@ public static class HierarchicalProjectDelivery
             plan.Scopes.All(s => plan.Executions.Count(e => e.Scope == s.Scope && e.ItemId == s.ItemId) == 1);
     }
 
+    // Only a terminal review of a fixed candidate can coexist with independently scoped additions.
+    // Its failed evidence and original workflow remain pinned.
+    public static bool HasUnboundReview(WorkDeliveryPlanResponse plan, Guid boardId) =>
+        plan.Status == "Active" && plan.Scopes.Count > 0 &&
+        plan.Scopes.All(s => s.BoardId == boardId && s.TicketWorkflow?.ProjectCompletionSource == null) &&
+        plan.Executions.All(e => e.BoardId == boardId && (e.Scope == WorkExecutionScopes.Release || e.Status == "Completed")) &&
+        plan.Executions.Where(e => e.Scope == WorkExecutionScopes.Release).ToArray() is [{ Status: "Blocked", Candidate: { } candidate } release] &&
+        plan.Corrections.Where(c => c.Status != "Completed").ToArray() is [{ Status: "NeedsPlanning", SourceItemId: null,
+            FollowUpPlanId: null, FindingIds.Count: > 0 } correction] && correction.ExecutionId == release.Id &&
+        correction.BoardId == boardId && correction.OwnerOrganizationUserId == plan.ManagerOrganizationUserId &&
+        correction.CandidateDigest == candidate.Digest && candidate.ScopeRevision == plan.ScopeRevision &&
+        correction.SourceItemIds is not { Count: > 0 } && correction.RemediationTaskIds is not { Count: > 0 } &&
+        correction.FindingIds.All(id => plan.Findings.Any(f => f.Id == id && f.ExecutionId == release.Id &&
+            f.Status == "Open" && f.CandidateDigest == candidate.Digest));
+
     private static bool IndependentSelection(WorkDeliveryPlanResponse plan, IReadOnlyList<WorkItem> items,
         IReadOnlySet<Guid>? selectedEpics, IReadOnlySet<Guid>? selectedStories)
     {
@@ -190,11 +205,13 @@ public static class HierarchicalProjectDelivery
             profileDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profileDigest)));
         var allPlans = await context.Platform.Work.ReadDeliveryPlansAsync(new(projectId), ct);
         var pending = allPlans.Where(x => x.Status is not ("Cancelled" or "Completed")).ToArray();
+        bool CanSeparate(WorkDeliveryPlanResponse plan) => IsValidatingRelease(plan, boardId) ||
+            selectedStories is { Count: > 0 } && HasUnboundReview(plan, boardId);
         WorkBoardDetail? selection = null;
-        if ((selectedEpics != null || selectedStories != null) && pending.Any(p => IsValidatingRelease(p, boardId)))
+        if ((selectedEpics != null || selectedStories != null) && pending.Any(CanSeparate))
             selection = await context.Platform.Work.ReadBoardAsync(boardId, ct);
         var existing = pending.Where(p => selection is null || p.ManagerOrganizationUserId != managerId ||
-            !IsValidatingRelease(p, boardId) || !IndependentSelection(p, selection.Items, selectedEpics, selectedStories)).ToArray();
+            !CanSeparate(p) || !IndependentSelection(p, selection.Items, selectedEpics, selectedStories)).ToArray();
         if (existing.Length > 1) throw new InvalidOperationException("Select the existing release explicitly; project setup cannot choose between multiple delivery plans.");
         if (selectedStories is not null && existing.SingleOrDefault() is { } pinned &&
             (pinned.ManagerOrganizationUserId != managerId || pinned.Scopes.Any(s => s.BoardId != boardId) || pinned.Branches.Any(b => b.RepositoryId != repositoryId) ||

@@ -44,6 +44,37 @@ public sealed class ScopedWorkRefinementTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => ScopedWorkRefinement.PublishAsync(input,draft,"next-proposal",context,default));
         Assert.Equal(3, created.Count);
     }
+    [Fact]
+    public void Every_finding_has_one_authorized_destination_including_for_an_alternate_contributor()
+    {
+        var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        var request = Request() with { FindingIds = [a,b], ReviewOwnerId = Guid.NewGuid() };
+        var next = new FindingDisposition(a,"next","Approved change",2);
+        var register = new RefinementRegister([next,new(b,"duplicate","Same observation",DuplicateOf:a)],[],["docs/check.md"],[]);
+        var draft = Draft() with { Register = register };
+        ScopedWorkRefinement.Validate(draft, request);
+        foreach (var broken in new FindingDisposition[][] {
+            [next], [next,next], [next,new(b,"existing","Foreign",ExistingId:Guid.NewGuid())],
+            [next,new(b,"retained","Invalid index",99)], [next,new(b,"duplicate","Loop",DuplicateOf:b)],
+            [next,new(b,"excluded","No approval",DecisionId:Guid.NewGuid())],
+            [next,new(b,"clarify","Wrong owner",OwnerId:Guid.NewGuid())] })
+            Assert.Throws<AgentModelJsonException>(() => ScopedWorkRefinement.Validate(
+                draft with { Register = register with { Findings = broken } },request));
+        Assert.Throws<AgentModelJsonException>(()=>ScopedWorkRefinement.Validate(Draft(), request));
+    }
+
+    [Fact]
+    public void Approved_edit_boundaries_are_explicit_and_read_only_for_other_evidence()
+    {
+        var constraint = new EvidenceWriteScope(["docs/report.md"],[Guid.NewGuid()]).Constraint();
+        var scope = Assert.IsType<EvidenceWriteScope>(EvidenceWriteScope.Read([constraint]));
+        scope.VerifyChanges(["docs/report.md"]);
+        Assert.True(scope.ConflictsWith("Inspect DOCS/report.md"));
+        Assert.Throws<InvalidOperationException>(()=>scope.VerifyChanges(["docs/report.md","docs/baseline.md"]));
+        Assert.Throws<InvalidOperationException>(()=>scope.VerifyChanges(["../docs/report.md"]));
+        Assert.Null(EvidenceWriteScope.Read(["Planned edits: docs/report.md"]));
+    }
+
     internal static WorkRefinementRequest Request() => new(Guid.NewGuid(), Guid.NewGuid(), "Deliver the remaining approved outcome",
         new(Guid.NewGuid(), Guid.NewGuid(), "approved-source"), [new("Epic","general.epic.v1",false,null),new("Story","general.story.v1",false,"Epic"),new("Task","general.task.v1",true,"Story")],
         [new("third-party-capable-author","Artifact","author")], ["Preserve the approved exclusions"]);

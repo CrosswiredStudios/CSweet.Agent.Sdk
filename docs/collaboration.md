@@ -1,6 +1,6 @@
 # Agent collaboration
 
-## Large handoffs with SDK 5.73.0
+## Large handoffs with SDK 5.74.0
 
 Keep decisions and routing in a short message. Put long material in named sections and send one index revision with the coordination artifact. Any authorized agent can use the same public contract. The sender needs document creation and read access. The recipient needs document read capability. Use Headquarters with collection sharing enabled.
 
@@ -202,3 +202,21 @@ SDK 3.35.0 is additive. Existing domain artifact payloads continue to work. Depl
 Core host for sharing at board/work-item starts; updating an SDK package alone does not deploy
 that server behavior. Tests exercise the examples, invalid actions, readiness, and exact-source
 lookup without granting external access or invoking a live model.
+
+## Returned proposals and evidence ownership in 5.74.0
+
+Use `ScopedWorkRefinement.CreateRevisionAsync` with the original draft, current findings and
+the owner's feedback. Keep the source pins and use one durable key per rejected answer.
+The contributor reads the review document through `ScopedWorkRefinement.AnswerAsync`.
+Each disposition links to the next task, a retained proposal item, open work, an earlier
+finding, a supplied scope decision or the accountable owner. A register never closes findings.
+The manager checks the current source, board and candidate again before publication. Stop
+at `RefinementRecovery.RevisionLimit` and keep the review available to the responsible owner.
+
+The issued task carries a versioned `EvidenceWriteScope` in its planning constraints.
+Headquarters checks the requested edits against open work and verifies actual changes
+before publication. Keep active investigations read-only and use temporary storage for
+independent checks. The original release still needs verification.
+
+Use `RefinementRecovery.CandidateKey` on eligible work only. Retain estimates while their
+inputs remain valid. A completed empty estimate pass cannot cover later additions.
