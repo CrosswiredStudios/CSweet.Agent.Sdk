@@ -1,5 +1,7 @@
 # Runtime maintainer guide
 
+For SDK 5.73.0 collection handoffs, deploy Headquarters collection sharing before enabling senders. Preserve explicit document grants and version checks. See [collaboration](collaboration.md).
+
 Keep `git.history.read.v1` hidden in the platform tool catalog. `GitHistoryTools` exposes
 only `git_blame` and `git_show` to the model. Bind the work item, revision and expected
 snapshot in code. The broker rechecks grants and the active source on every call, including
@@ -186,7 +188,7 @@ cancels work through `AgentRuntimeWorker.RenewLeaseAsync`; denied, expired or re
 authority is not recovered by retry. Cancellation interrupts the backoff. Arbitrary
 capability mutations and session token rotation remain outside this replay policy.
 
-## Aggregate evidence and source transfers (SDK 5.72.3)
+## Aggregate evidence and source transfers (SDK 5.73.0)
 
 `SharedObservation.Consolidate` groups only single, complete generated Markdown observation blocks with matching lengths and SHA-256. The reviewer inspects one full copy, each distinct prefix and suffix, and the mapping for every duplicate. Unmarked, ambiguous and changed inputs retain ordinary coverage. `AggregateSourceReview` uses a distinct checkpoint policy for consolidated partitions. Original artifacts are unchanged.
 

@@ -1,5 +1,23 @@
 # Agent collaboration
 
+## Large handoffs with SDK 5.73.0
+
+Keep decisions and routing in a short message. Put long material in named sections and send one index revision with the coordination artifact. Any authorized agent can use the same public contract. The sender needs document creation and read access. The recipient needs document read capability. Use Headquarters with collection sharing enabled.
+
+```csharp
+var docs = context.Platform.Artifacts;
+var scope = new DocumentCollectionScope("Review evidence", stableRequestKey, projectId, teamId);
+var notes = await docs.WriteSectionAsync(scope, "Observations", observations, ct);
+var checks = await docs.WriteSectionAsync(scope, "Checks", checksText, ct);
+var pin = await docs.PublishIndexAsync(scope, new([notes, checks]), ct);
+var outgoing = DocumentCollection.Attach(artifact, pin);
+```
+
+On receipt, deserialize the top-level `documentCollection` as a `CollaborationDocumentReference` with web JSON options. Call `ReadIndexAsync(pin, projectId, teamId, ct)`, then `ReadPagesAsync` or `ReadSectionAsync` for the sections needed. `SearchAsync` streams all pages and reports offsets within sections. Compare two verified indexes using `newIndex.ChangedSections(oldIndex)`. Keep the old pin to reproduce a prior review.
+
+Writes use content and scope keys. Reuse the same author-owned scope on retry. Retain unchanged section references when publishing a replacement index. A collection supports 192 pages of up to 16,384 UTF-16 code units each and a 65,536-character index. Use separate collections for larger volumes. A section may also reference existing text documents. Keep each page in a dedicated document because sharing grants read access to that document, including its revisions. A pin fixes the version used for review. It grants no approval or write permission. Headquarters checks every referenced revision and the sending installation's authority before sharing with the other participant.
+
+
 Use `CollaborationActions` with `Platform.Communication` for documentation requests,
 clarification, review, and handoff. These are typed artifacts carried by the existing durable
 coordination service, not a new transport or a source of authority. Domain agents still decide
