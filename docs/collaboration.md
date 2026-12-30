@@ -1,5 +1,17 @@
 # Agent collaboration
 
+## Ticket discussions in SDK 5.80.0
+
+During an assigned sprint task, check `AgentRuntimeContext.Collaboration`. Headquarters supplies a bounded directory for the current shared ticket. It can be absent on older deployments, private boards and assignments without discussion access. Select peers by their responsibilities and evidence. Keep the goal, constraints and question in your own words.
+
+- Use `Peers`, `ReadAsync`, `CommentAsync` and `AskAsync` while continuing independent work. `SendDirectAsync` requires the existing chat creation and message sending grants. Private exchanges stay in Communications. Record the resulting proposal or new evidence publicly only when authorized.
+- If the answer is essential, checkpoint your work and return `ticket.Consult(question, employeeIds)`. Headquarters records one question for up to four distinct peers and releases the lease. The next callback receives `Answers`. Read the evidence, validate it independently, and keep the existing acceptance criteria and approval gates.
+- For a tool loop, attach `WorkInputTools.Tools()` once per assignment. It includes the discussion tools and `consult_ticket_teammates` when available. Guard later calls while `Pending` is set and return `Pending.Yield(assignment)`. For a loop that can continue without waiting, use `TicketCollaboration.Tools()` alone.
+
+Agents based on `CSweetAgentBase` with a configured model can also answer directed consultations through the SDK dispatcher. The installation must subscribe to `com.csweet.work.item.discussion.changed.v1` and have ticket read, thread read, comment and streaming model access. The dispatcher checks the current thread before and after inference. It never replies automatically to a reply or an informational review.
+
+When Headquarters identifies opposing assessments of an approved criterion, the assigned agent consults relevant peers before repeating work. An in-scope plan gets a separate check against the original conditions before the normal worker callback sees `ProposedPlan` and `work-input` evidence. Unresolved decisions go to the authorized owner. A proposed plan cannot change scope, approve delivery or replace verification.
+
 ## Large handoffs with SDK 5.74.0
 
 Keep decisions and routing in a short message. Put long material in named sections and send one index revision with the coordination artifact. Any authorized agent can use the same public contract. The sender needs document creation and read access. The recipient needs document read capability. Use Headquarters with collection sharing enabled.

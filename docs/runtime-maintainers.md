@@ -1,5 +1,7 @@
 # Runtime maintainer guide
 
+Deploy Headquarters support for [ticket collaboration](collaboration.md) before enabling the SDK 5.80.0 participants. The runtime scopes the directory to a single task delivery and leaves explicit model capability lists unchanged. Preserve the original question correlation and idempotency keys across restarts. The dispatcher handles directed consultations before role callbacks, while other discussion events keep their previous delivery path.
+
 For SDK 5.74.0 collection handoffs, deploy Headquarters collection sharing before enabling senders. Preserve explicit document grants and version checks. See [collaboration](collaboration.md).
 
 Keep `git.history.read.v1` hidden in the platform tool catalog. `GitHistoryTools` exposes

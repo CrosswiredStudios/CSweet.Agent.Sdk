@@ -1,5 +1,7 @@
 # Security Policy
 
+Ticket collaboration uses existing work, event and communication grants. A suggested teammate, comment, direct message or model assessment never grants access or changes approved scope. A directed wake is a hint. Re-read the authorized ticket and match the requester, comment revision and reply before acting. Keep private conversations out of public ticket evidence.
+
 `git.history.read.v1` requires a current source assignment and the matching inspection
 or review capability. The server checks repository access and ancestry for each call.
 Only authorized linked tickets are returned. The tools expose no credentials, shell,

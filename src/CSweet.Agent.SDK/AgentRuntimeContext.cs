@@ -54,6 +54,28 @@ public sealed class AgentRuntimeContext
     /// <summary>Gets typed, live-grant-governed access to C-Sweet platform services.</summary>
     public PlatformCapabilityClient Platform { get; }
 
+    /// <summary>Ticket-scoped collaboration for this callback, when authorized by Headquarters.</summary>
+    public TicketCollaboration? Collaboration { get; private set; }
+
+    internal AgentRuntimeContext WithTicket(CSweet.WorkManagement.Contracts.WorkExecutionAssignment assignment,
+        TicketDiscussionContext directory)
+    {
+        if (assignment.AgentInstallationId is { } assigned &&
+                (!Guid.TryParse(InstallationId, out var installation) || installation != assigned) ||
+            assignment.OrganizationUserId != Guid.Empty &&
+                (!Guid.TryParse(Identity?.EmployeeId, out var employee) || employee != assignment.OrganizationUserId))
+        {
+            // A legacy host without a matching employee binding can still handle an ordinary
+            // assignment through its original callback. Never delegate a discussion in its name.
+            if (directory.Observations.Length == 0 &&
+                !assignment.Evidence.Any(e => e.Kind == TicketDiscussionContext.AnswersKind)) return this;
+            throw new InvalidOperationException("The ticket assignment belongs to another participant.");
+        }
+        var scoped = new AgentRuntimeContext(BusinessId, InstallationId, RuntimeInstanceId, TickId, Platform, _progress, Identity);
+        scoped.Collaboration = new TicketCollaboration(assignment, scoped, directory);
+        return scoped;
+    }
+
     /// <summary>Appends bounded progress to the current durable work attempt.</summary>
     public Task ReportProgressAsync(
         object? value,
