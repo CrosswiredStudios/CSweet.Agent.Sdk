@@ -2,6 +2,10 @@
 
 `PlatformCapabilities.WorkstreamAdvanceLifecycle` requests `platform.workstream.lifecycle.advance.v1` for the accountable manager to record verified phase changes.
 
+`platform.workstream.outcomes.read.v1` reads approved project requirements. An assigned team member sees the current brief with an explicit coverage restriction. The accountable manager and active supervisors can inspect evidence references and retained revisions.
+
+`platform.workstream.outcomes.reconcile.v1` lets the current accountable manager reconcile project links against a reviewed basis. It requires a separate grant and is hidden from the model. It cannot decide a policy or mark an outcome verified.
+
 `platform.workstream.delivery.complete.v1` records verified project delivery. The current accountable manager must supply a completed final-product plan, its current scope revision and the exact current accepted scope source. It cannot change scope, skip lifecycle approvals or authorize public launch. This native operation is hidden from models; installations require an explicit reviewed grant.
 
 `work.delivery.correction.coordinate.v1` binds manager-authorized corrective tasks and exact follow-up acceptance. It does not grant board creation, staffing, spending or scope changes; their existing grants remain required.

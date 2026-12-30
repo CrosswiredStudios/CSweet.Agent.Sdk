@@ -106,6 +106,40 @@ public sealed class PlatformCapabilityClient
     public Task<MutationResponse> ProposeWorkstreamChangeAsync(WorkstreamChangeProposalRequest request, CancellationToken token = default) =>
         InvokeAsync<WorkstreamChangeProposalRequest, MutationResponse>(PlatformCapabilities.WorkstreamChangePropose, request, token);
 
+    /// <summary>Read one bounded page, including unresolved requirements. A partial page cannot establish completion.</summary>
+    public Task<WorkOutcomePage> ReadWorkOutcomesAsync(ReadWorkOutcomesRequest request, CancellationToken token = default) =>
+        InvokeAsync<ReadWorkOutcomesRequest, WorkOutcomePage>(PlatformCapabilities.WorkstreamOutcomesRead, request, token);
+
+    public Task<WorkOutcomeReceipt> ReconcileWorkOutcomesAsync(ReconcileWorkOutcomesRequest request, CancellationToken token = default) =>
+        InvokeAsync<ReconcileWorkOutcomesRequest, WorkOutcomeReceipt>(PlatformCapabilities.WorkstreamOutcomesReconcile, request, token);
+
+    /// <summary>Assemble a bounded inventory, rejecting repeated pages and mixed revisions.</summary>
+    public async Task<WorkOutcomePage> ReadAllWorkOutcomesAsync(Guid workstreamId, int maximum = 1000,
+        CancellationToken token = default)
+    {
+        if (maximum is < 1 or > 10000) throw new ArgumentOutOfRangeException(nameof(maximum));
+        var rows = new List<WorkRequiredOutcome>();
+        var reasons = new HashSet<string>(StringComparer.Ordinal);
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        WorkOutcomePage? first = null;
+        string? cursor = null;
+        do
+        {
+            var page = await ReadWorkOutcomesAsync(new(workstreamId, Cursor: cursor, PageSize: Math.Min(50, maximum - rows.Count)), token);
+            first ??= page;
+            if (page.WorkstreamId != workstreamId || page.Basis != first.Basis || page.Total != first.Total ||
+                page.Historical || page.Outcomes.Count > maximum - rows.Count ||
+                (page.NextCursor is not null && page.Outcomes.Count == 0) || page.Outcomes.Any(row => !keys.Add(row.Key)))
+                throw new InvalidOperationException("The outcome inventory changed or returned an invalid page. Read from the beginning.");
+            rows.AddRange(page.Outcomes);
+            reasons.UnionWith(page.IncompleteReasons);
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null && rows.Count < maximum);
+        if (rows.Count != first.Total || cursor is not null) reasons.Add("inventory-incomplete");
+        return first with { Outcomes = rows, IncompleteReasons = reasons.ToArray(), NextCursor = cursor };
+    }
+
     public Task<MutationResponse> CompleteWorkstreamDeliveryAsync(CompleteWorkstreamDeliveryRequest request,CancellationToken token=default)=>
         InvokeAsync<CompleteWorkstreamDeliveryRequest,MutationResponse>(WorkstreamCapabilityNames.CompleteDeliveryV1,request,token);
 
