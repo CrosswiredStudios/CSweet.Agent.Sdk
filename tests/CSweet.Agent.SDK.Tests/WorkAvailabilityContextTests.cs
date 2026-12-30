@@ -49,6 +49,27 @@ public sealed class WorkAvailabilityContextTests
         Assert.DoesNotContain("Another person's", client.LastInput);
     }
 
+    [Fact]
+    public async Task Changing_one_candidate_preserves_current_effort_and_does_not_reuse_the_request()
+    {
+        var f = new Fixture();
+        using var client = new Replies();
+        var other = Guid.NewGuid();
+        Task<AgentCoordinationTurnResult> Run(string key, string criterion) => WorkPlanningJudgments.EstimateAsync(
+            JsonSerializer.SerializeToElement(new { f.BoardId, RoleKey = "writer", PlanningRevision = 1,
+                PlanningDigest = "stable", RequestFingerprint = key, WorkItems = new[] {
+                    new { WorkItemId = f.Proposed, criterion = "Publish report" },
+                    new { WorkItemId = other, criterion } } }), key, f.Context, client, null, default);
+        await Run("a", "Check report");
+        var second = await Run("b", "Check additional section");
+        Assert.Equal(2, client.Calls);
+        Assert.DoesNotContain("Publish report", client.LastInput);
+        Assert.Contains("Check additional section", client.LastInput);
+        Assert.Equal(2, second.Artifact!.Payload.GetProperty("Estimates").GetArrayLength());
+        await Run("c", "Check additional section");
+        Assert.Equal(2, client.Calls);
+    }
+
     private sealed class Fixture
     {
         public Guid Board { get; } = Guid.NewGuid();
@@ -109,7 +130,7 @@ public sealed class WorkAvailabilityContextTests
             Calls++;
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, JsonSerializer.Serialize(new {
                 estimates = new[] { new { points = 8, confidence = "medium", rationale = "Research uncertainty" },
-                    new { points = 13, confidence = "low", rationale = "Integration and verification" } },
+                    new { points = 13, confidence = "low", rationale = "Integration and verification" } }.Take(JsonDocument.Parse(LastInput).RootElement.GetProperty("work").GetArrayLength()),
                 assumptions = Array.Empty<string>(), blockers = Array.Empty<string>() }))));
         }
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

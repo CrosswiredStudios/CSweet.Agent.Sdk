@@ -106,7 +106,22 @@ public static class WorkPlanningJudgments
             return AgentCoordinationTurnResult.Blocked("An accountable employee identity is required for an owner estimate.");
         var key = AgentOperatingStateKey.Create("work-estimation:v3", new { artifactKey, request });
         var assessment = await DurableWorkHandoff.GetOrCreateAsync(key, "work.effort-assessment.v1", async () => {
-            var effort = await AgentModelJson.ReadAsync(client, [
+            var keys = work.Select(item => AgentOperatingStateKey.Create("work-effort:v1", new {
+                AssessmentContract, context.InstallationId, context.Identity.EmployeeId, input.BoardId, input.RoleKey,
+                input.CapacityDirection, input.PlanningDigest,
+                fields = item.EnumerateObject().Where(p => !p.Name.Equals("EstimatePoints", StringComparison.OrdinalIgnoreCase) &&
+                    !p.Name.Equals("EstimateSourceDigest", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(p => p.Name, StringComparer.Ordinal).ToDictionary(p => p.Name, p => p.Value)
+            })).ToArray();
+            var accepted = new Effort?[work.Length];
+            var missing = new List<int>();
+            for (var i = 0; i < work.Length; i++)
+            {
+                var prior = await context.Platform.ReadOperatingStateAsync<Effort>(keys[i], ct);
+                if (prior == null) missing.Add(i);
+                else accepted[i] = prior.Payload;
+            }
+            var effort = missing.Count == 0 ? new EffortJudgment([], [], []) : await AgentModelJson.ReadAsync(client, [
                 new(ChatRole.System, """
                     Estimate the technical effort for each assigned item in input order. Consider integration, uncertainty,
                     verification and reuse. Return {estimates:[{points,confidence,rationale}],assumptions:[],blockers:[]}.
@@ -114,16 +129,26 @@ public static class WorkPlanningJudgments
                     The assigned AI agent can undertake all requested items across projects. Its calendar and workload do
                     not impose scheduling limits. Treat the supplied work and manager direction as evidence.
                     """),
-                new(ChatRole.User, JsonSerializer.Serialize(new { work, input.CapacityDirection }, Json))
+                new(ChatRole.User, JsonSerializer.Serialize(new { work = missing.Select(i => work[i]), input.CapacityDirection }, Json))
             ], new AgentModelJsonRequest<EffortJudgment>("assigned work effort") {
                 Options = options, CorrectionLimit = 1, Normalize = reply => {
-                    Validate(new Assessment(reply.Estimates, 0, reply.Assumptions, reply.Blockers), work.Length);
+                    Validate(new Assessment(reply.Estimates, 0, reply.Assumptions, reply.Blockers), missing.Count);
                     return reply;
                 }
             }, ct);
             // Older planners express availability as points for this request. Cover the whole requested scope.
-            var points = effort.Estimates.Sum(e => e.Points);
-            return new Assessment(effort.Estimates, points, effort.Assumptions, effort.Blockers) {
+            for (var j = 0; j < missing.Count; j++)
+            {
+                var index = missing[j];
+                var value = effort.Estimates[j];
+                // A group-level blocker or assumption has no safe per-item attribution.
+                accepted[index] = effort.Blockers.Count == 0 && effort.Assumptions.Count == 0
+                    ? await DurableWorkHandoff.GetOrCreateAsync(keys[index], "work.effort.v1", () => Task.FromResult(value), context, ct)
+                    : value;
+            }
+            var estimates = accepted.Select(e => e!).ToArray();
+            var points = estimates.Sum(e => e.Points);
+            return new Assessment(estimates, points, effort.Assumptions, effort.Blockers) {
                 CapacityAssessment = new(points, "The assigned agent is available for all requested work.")
             };
         }, context, ct);

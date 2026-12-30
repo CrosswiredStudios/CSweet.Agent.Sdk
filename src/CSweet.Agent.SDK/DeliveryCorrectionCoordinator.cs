@@ -24,18 +24,31 @@ public static partial class DeliveryCorrectionCoordinator
         Func<IChatClient> createPlanningClient, Func<WorkCorrectionPreparation,CancellationToken,Task> prepare,
         CancellationToken ct) => ReconcileProjectCoreAsync(projectId,context,createPlanningClient,ct,prepare);
 
+    /// <summary>Allow a retained review to own one correction without hiding other current work.</summary>
+    public static Task ReconcileAvailableAsync(Guid projectId, AgentRuntimeContext context,
+        Func<IChatClient> createPlanningClient, Func<WorkCorrectionPreparation,CancellationToken,Task> prepare,
+        IReadOnlySet<Guid> retainedReviews, CancellationToken ct) =>
+        ReconcileProjectCoreAsync(projectId, context, createPlanningClient, ct, prepare, retainedReviews);
+
     private static async Task ReconcileProjectCoreAsync(Guid projectId, AgentRuntimeContext context,
-        Func<IChatClient>? createPlanningClient, CancellationToken ct, Func<WorkCorrectionPreparation,CancellationToken,Task>? prepare)
+        Func<IChatClient>? createPlanningClient, CancellationToken ct, Func<WorkCorrectionPreparation,CancellationToken,Task>? prepare,
+        IReadOnlySet<Guid>? retainedReviews = null)
     {
         var plans = await context.Platform.Work.ReadDeliveryPlansAsync(new(projectId, Limit: 100), ct);
         if (!Guid.TryParse(context.Identity?.EmployeeId, out var manager)) return;
         // Bounded discovery on event/reconnect. Current state, not a notification snapshot, grants work.
         var pending = plans.Where(p => p.ManagerOrganizationUserId == manager && p.Status is "Active" or "Paused")
             .SelectMany(p => p.Corrections.Where(c => c.OwnerOrganizationUserId == manager && c.Status != "Completed").Select(c => (Plan: p, Correction: c)))
-            .OrderBy(x => x.Correction.FollowUpPlanId.HasValue ? 1 : 0)
-            .Take(1).ToArray();
+            .OrderBy(x => x.Plan.Status == "Active" ? 0 : 1)
+            .ThenBy(x => x.Correction.FollowUpPlanId.HasValue ? 0 : 1)
+            .ThenBy(x => x.Correction.Id).ToArray();
+        var reserved = new HashSet<Guid>();
         foreach (var (plan, correction) in pending)
         {
+            ct.ThrowIfCancellationRequested();
+            if (correction.FindingIds.Any(reserved.Contains)) continue;
+            reserved.UnionWith(correction.FindingIds);
+            if (retainedReviews?.Contains(correction.Id) == true) continue;
             try { await ReconcileAsync(plan, correction, plans, context, createPlanningClient, ct, prepare); }
             catch (PlatformCapabilityException error) when (error.Code is PlatformCapabilityErrorCode.Conflict or PlatformCapabilityErrorCode.Denied or PlatformCapabilityErrorCode.NotFound)
             {
