@@ -17,6 +17,8 @@ public sealed record WorkRefinementRequest(Guid WorkstreamId, Guid BoardId, stri
 public sealed record WorkRefinementItem(string Kind, string Title, string Description, IReadOnlyList<string> AcceptanceCriteria,
     int? ParentIndex, IReadOnlyList<int> PrerequisiteIndexes, string? RoleKey)
 {
+    public IReadOnlyList<string>? PlannedEdits { get; init; }
+    public IReadOnlyList<WorkResourceClaim>? Claims { get; init; }
     public IReadOnlyList<WorkItemVerificationRequirement> Verifications { get; init; } = [];
 }
 public sealed record WorkRefinementDraft(string Rationale, IReadOnlyList<WorkRefinementItem> Items)
@@ -33,8 +35,11 @@ public static class ScopedWorkRefinement
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static void Validate(WorkRefinementDraft draft, WorkRefinementRequest request)
     {
+        if (request.Kinds.Count == 0 || request.Kinds.Select(k => k.Kind).Distinct().Count() != request.Kinds.Count ||
+            draft.Register != null && request.FindingIds is not { Count: > 0 })
+            throw new AgentModelJsonException("Use the approved types and only register requested findings.");
         RefinementRecovery.Validate(request, draft);
-        if (string.IsNullOrWhiteSpace(draft.Rationale) || draft.Items is not { Count: > 0 } || draft.Items.Any(i => i is null)) throw new AgentModelJsonException("Name the missing approved outcome and substantive new work.");
+        if (string.IsNullOrWhiteSpace(draft.Rationale) || draft.Items == null || draft.Items.Count == 0 && (draft.Register == null || request.FindingIds is not { Count: > 0 }) || draft.Items.Any(i => i is null)) throw new AgentModelJsonException("Name the missing approved outcome and substantive new work.");
         for (int i = 0; i < draft.Items.Count; i++) {
             var item = draft.Items[i]; var kind = request.Kinds.SingleOrDefault(k => k.Kind == item.Kind);
             if (kind is null || string.IsNullOrWhiteSpace(item.Title) || string.IsNullOrWhiteSpace(item.Description) || item.AcceptanceCriteria is not { Count: > 0 } || item.AcceptanceCriteria.Any(string.IsNullOrWhiteSpace) ||
@@ -60,7 +65,7 @@ public static class ScopedWorkRefinement
     // submission only. Received or previously approved drafts still undergo strict validation.
     internal static WorkRefinementDraft PrepareDraft(WorkRefinementDraft draft, WorkRefinementRequest input)
     {
-        if (draft.Items is not { Count: > 0 } || draft.Items.Any(i => i is null))
+        if (draft.Items == null || draft.Items.Count == 0 && (draft.Register == null || input.FindingIds is not { Count: > 0 }) || draft.Items.Any(i => i is null))
             throw new AgentModelJsonException("Supply a complete list of work items.");
         var items = draft.Items.ToArray();
         for (var i = items.Length - 1; i >= 0; i--)
@@ -194,34 +199,72 @@ public static class ScopedWorkRefinement
     public static async Task<IReadOnlyList<Guid>> PublishAsync(WorkRefinementRequest input, WorkRefinementDraft draft,
         string acceptedProposalKey, AgentRuntimeContext context, CancellationToken ct, WorkItemProposalProvenance? provenance = null)
     {
-        Validate(draft, input); await ReadSourceAsync(input, context.Platform, ct);
-        var board = await context.Platform.Work.ReadBoardAsync(input.BoardId, ct);
-        if (board.Board.ManagerOrganizationUserId.ToString() != context.Identity?.EmployeeId) throw new UnauthorizedAccessException("Only the current plan owner publishes a reviewed refinement.");
-        RefinementRecovery.Validate(input, draft, board.Items.Where(i => provenance == null ||
-            i.ProposalProvenance?.CoordinationSessionId != provenance.CoordinationSessionId).ToArray());
+        return await PublishReviewedAsync(input, draft, acceptedProposalKey, context, ct, provenance, null);
+    }
+
+    public static async Task<IReadOnlyList<Guid>> PublishReviewedAsync(WorkRefinementRequest input, WorkRefinementDraft draft,
+        string acceptedProposalKey, AgentRuntimeContext context, CancellationToken ct, WorkItemProposalProvenance? provenance,
+        Func<Task<bool>>? stillCurrent)
+    {
+        Validate(draft, input);
         var ids = new List<Guid>();
-        for (int i = 0; i < draft.Items.Count; i++) {
+        async Task<WorkBoardDetail> CurrentAsync()
+        {
+            if (stillCurrent != null && !await stillCurrent())
+                throw new InvalidOperationException("The correction changed. Keep accepted work and review the missing items.");
             await ReadSourceAsync(input, context.Platform, ct);
-            var current = await context.Platform.Work.ReadBoardAsync(input.BoardId, ct);
-            if (current.Board.ManagerOrganizationUserId.ToString() != context.Identity?.EmployeeId) throw new UnauthorizedAccessException("Planning ownership changed during refinement publication.");
+            var board = await context.Platform.Work.ReadBoardAsync(input.BoardId, ct);
+            if (board.Board.Id != input.BoardId || board.Board.ManagerOrganizationUserId.ToString() != context.Identity?.EmployeeId ||
+                input.ReviewOwnerId != null && board.Board.ManagerOrganizationUserId != input.ReviewOwnerId)
+                throw new UnauthorizedAccessException("Only the current plan owner publishes a reviewed refinement.");
+            RefinementRecovery.Validate(input, draft, board.Items.Where(i => provenance == null ||
+                i.ProposalProvenance?.CoordinationSessionId != provenance.CoordinationSessionId ||
+                i.ProposalProvenance.ArtifactDigest != provenance.ArtifactDigest).ToArray());
+            return board;
+        }
+        await CurrentAsync();
+        var manifest = provenance == null ? null : await RefinementPublication.AcceptAsync(input, draft,
+            acceptedProposalKey, provenance, Guid.Parse(context.Identity!.EmployeeId!), context, ct);
+        var group = manifest == null ? null : RefinementPublication.Group(manifest.ItemKeys);
+        for (int i = 0; i < draft.Items.Count; i++) {
+            var current = await CurrentAsync();
             var item = draft.Items[i]; var kind = input.Kinds.Single(k => k.Kind == item.Kind);
             var role = kind.Executable ? input.Roles.Single(r => r.RoleKey == item.RoleKey) : null;
-            var description = kind.Executable && draft.Register is { } scope
-                ? "Planned edits: " + string.Join(", ", scope.PlannedEdits) + "\n" + item.Description
-                : item.Description;
-            var constraints = kind.Executable && draft.Register is { } register
-                ? input.Constraints.Append(new EvidenceWriteScope(register.PlannedEdits, register.Findings.Where(f => f.Kind == "next")
-                    .Select(f => f.FindingId).ToArray()).Constraint()).ToArray()
-                : input.Constraints;
+            var scope = kind.Executable && draft.Register != null ? RefinementRecovery.ScopeFor(draft, i) : null;
+            var description = scope?.Targets.Count > 0 ? "Planned edits: " + string.Join(", ", scope.Targets) + "\n" + item.Description : item.Description;
+            var constraints = input.Constraints.ToList();
+            if (scope != null) constraints.Add(scope.Constraint());
+            if (group != null) constraints.Add(group);
             var planning = new WorkItemPlanningSpecification([description], item.AcceptanceCriteria, constraints) {
                 DeliveryKind = role?.DeliveryKind ?? "Artifact", ArtifactPackageDigest = input.Package,
                 DependencyItemIds = item.PrerequisiteIndexes.Select(d => ids[d]).ToArray(), Verifications = kind.Executable ? item.Verifications : null,
                 DelegationRecommendations = role is null ? [] : [new(role.StageKey, role.RoleKey, ["work.execution.run"], null, true, draft.Rationale)] };
+            Guid? parentId = item.ParentIndex is int parent ? ids[parent] : null;
+            var pin = provenance == null ? null : provenance with { ProposalItemKey = manifest!.ItemKeys[i] };
+            var existing = pin == null ? null : current.Items.SingleOrDefault(t => t.ProposalProvenance?.ProposalItemKey == pin.ProposalItemKey);
+            if (existing != null)
+            {
+                if (existing.ProposalProvenance != pin || existing.ParentItemId != parentId || existing.Kind != item.Kind ||
+                    existing.Title != item.Title || existing.Description != description || existing.TypeKey != kind.TypeKey ||
+                    existing.Planning == null || !existing.Planning.DependencyItemIds.SequenceEqual(planning.DependencyItemIds) ||
+                    !existing.Planning.AcceptanceCriteria.SequenceEqual(planning.AcceptanceCriteria) ||
+                    !existing.Planning.Constraints!.SequenceEqual(constraints))
+                    throw new InvalidOperationException("A published item changed. Keep it and review the remaining difference.");
+                ids.Add(existing.Id);
+                continue;
+            }
             var created = await context.Platform.Work.CreateItemAsync(new(input.BoardId, item.Title, description, kind.Kind, "Medium", null,
-                item.ParentIndex is int parent ? ids[parent] : null, null,
-                AgentOperatingStateKey.Create("scoped-refinement-item:v1", new { acceptedProposalKey, input.Source, index = i })) { TypeKey = kind.TypeKey, Planning = planning, ProposalProvenance = provenance is null ? null : provenance with {
-                    ProposalItemKey = AgentOperatingStateKey.Create("refinement-proposal-item:v1", new { acceptedProposalKey, index = i }) } }, ct);
+                parentId, null, AgentOperatingStateKey.Create("scoped-refinement-item:v1", new { acceptedProposalKey, input.Source, index = i }))
+                { TypeKey = kind.TypeKey, Planning = planning, ProposalProvenance = pin }, ct);
             ids.Add(created.Id);
+        }
+        if (manifest != null)
+        {
+            var final = await CurrentAsync();
+            if (ids.Distinct().Count() != ids.Count || ids.Where((id,i) => !final.Items.Any(t => t.Id == id &&
+                t.ProposalProvenance == (provenance! with { ProposalItemKey = manifest.ItemKeys[i] }) &&
+                RefinementPublication.Complete(t, final.Items))).Any())
+                throw new InvalidOperationException("Publication is incomplete. Reconcile the accepted keys before scheduling.");
         }
         return ids;
     }

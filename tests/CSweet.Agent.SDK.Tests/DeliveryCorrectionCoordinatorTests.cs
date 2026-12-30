@@ -509,6 +509,28 @@ public sealed class DeliveryCorrectionCoordinatorTests
         }
     }
 
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_retained_or_overlapping_request_does_not_hide_independent_successors(bool retained)
+    {
+        var f = new Fixture();
+        var root = f.Plans[0];
+        var left = root.Corrections.Single() with { Id=new Guid(1,0,0,new byte[8]),
+            Status="Assigned", FollowUpPlanId=Guid.NewGuid(), RemediationTaskIds=[Guid.NewGuid()] };
+        var right = left with { Id=new Guid(2,0,0,new byte[8]), FindingIds=[Guid.NewGuid()],
+            FollowUpPlanId=Guid.NewGuid(), RemediationTaskIds=[Guid.NewGuid()] };
+        f.Plans[0] = root with { Corrections=[left, right, left with { Id=new Guid(3,0,0,new byte[8]) }] };
+        foreach (var successor in new[] { left,right })
+            f.Plans.Add(root with { Id=successor.FollowUpPlanId!.Value, Status="Active", Corrections=[] });
+        var calls = new List<Guid>();
+        await DeliveryCorrectionCoordinator.ReconcileAvailableAsync(f.Project,f.Context(),()=>throw new InvalidOperationException(),
+            (preparation,_) => { calls.Add(preparation.CorrectionId); return Task.CompletedTask; },
+            retained ? new HashSet<Guid> { left.Id } : new HashSet<Guid>(), default);
+        Assert.Equal(retained ? new[] { right.Id } : new[] { left.Id, right.Id }, calls);
+        Assert.Empty(f.Created);
+    }
+
     private sealed class Fixture
     {
         public Guid Project=Guid.NewGuid(),Board=Guid.NewGuid(),Manager=Guid.NewGuid(),OriginalPlan=Guid.NewGuid(),OriginalSprint=Guid.NewGuid();
