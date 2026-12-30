@@ -167,6 +167,8 @@ public static class CapabilityNames
         public const string WorkstreamRead = WorkstreamCapabilityNames.ReadV1;
         public const string WorkstreamPlanProposeV2 = WorkstreamCapabilityNames.PlanProposeV2;
         public const string WorkstreamChangePropose = WorkstreamCapabilityNames.ChangeProposeV1;
+        public const string WorkstreamOutcomesRead = WorkstreamCapabilityNames.ReadOutcomesV1;
+        public const string WorkstreamOutcomesReconcile = WorkstreamCapabilityNames.ReconcileOutcomesV1;
         public const string WorkstreamCompleteDelivery = WorkstreamCapabilityNames.CompleteDeliveryV1;
         public const string WorkstreamAdvanceLifecycle = WorkstreamCapabilityNames.AdvanceLifecycleV1;
         public const string WorkstreamGateRead = WorkstreamCapabilityNames.GateReadV1;
@@ -459,6 +461,8 @@ public static class CapabilityCatalog
                 CapabilityNames.Platform.WorkstreamRead,
                 CapabilityNames.Platform.WorkstreamPlanProposeV2,
                 CapabilityNames.Platform.WorkstreamChangePropose,
+                CapabilityNames.Platform.WorkstreamOutcomesRead,
+                CapabilityNames.Platform.WorkstreamOutcomesReconcile,
                 CapabilityNames.Platform.WorkstreamCompleteDelivery,
                 CapabilityNames.Platform.WorkstreamAdvanceLifecycle,
                 CapabilityNames.Platform.WorkstreamGateRead,

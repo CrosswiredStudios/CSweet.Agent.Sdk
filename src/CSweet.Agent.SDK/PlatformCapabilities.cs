@@ -10,6 +10,8 @@ public static class PlatformCapabilities
     public const string OrganizationSnapshotRead = CapabilityNames.Platform.OrganizationSnapshotRead;
     public const string BusinessPatternSearch = CapabilityNames.Platform.BusinessPatternSearch;
     public const string WorkstreamPlanPropose = CapabilityNames.Platform.WorkstreamPlanPropose;
+    public const string WorkstreamOutcomesRead = CapabilityNames.Platform.WorkstreamOutcomesRead;
+    public const string WorkstreamOutcomesReconcile = CapabilityNames.Platform.WorkstreamOutcomesReconcile;
     public const string WorkstreamRead = CapabilityNames.Platform.WorkstreamRead;
     public const string WorkstreamPlanProposeV2 = CapabilityNames.Platform.WorkstreamPlanProposeV2;
     public const string WorkstreamChangePropose = CapabilityNames.Platform.WorkstreamChangePropose;
@@ -98,7 +100,7 @@ public static class PlatformCapabilities
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         BusinessProfileRead, BusinessProfileUpdateExplicit, BusinessProfileProposeUpdate,
-        OrganizationSnapshotRead, BusinessPatternSearch, WorkstreamPlanPropose, WorkstreamRead,
+        OrganizationSnapshotRead, BusinessPatternSearch, WorkstreamPlanPropose, WorkstreamRead, WorkstreamOutcomesRead, WorkstreamOutcomesReconcile,
         WorkstreamPlanProposeV2, WorkstreamChangePropose, WorkstreamAdvanceLifecycle, WorkstreamGateRead, WorkstreamGateSubmit,
         WorkstreamGateDecide, PortfolioRead, TeamRosterReadV2, DecisionRequest, DecisionRead, DecisionDecide,
         WorkforceSearch, AgentCatalogCapabilities.Search, WorkforcePlanPropose, FinanceProfileRead,

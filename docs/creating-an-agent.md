@@ -6,7 +6,19 @@ surface. The SDK owns runtime transport, authentication, work leasing, retries, 
 
 ## Find a teammate and exchange work
 
-With SDK and Testing 5.77.0 and WorkManagement.Contracts 5.33.0, start from the caller's team and
+When inspecting a project, request `platform.workstream.outcomes.read.v1` and call
+`context.Platform.ReadAllWorkOutcomesAsync(projectId, token: token)`. A complete inventory can still contain
+unverified requirements. Check `IsComplete`, then inspect each status and reason. The default bound is 1,000
+records. Use `ReadWorkOutcomesAsync` and the server cursor for larger inventories or retained revisions.
+Restart a read if the basis changes. A team member with limited visibility cannot attest to complete coverage.
+
+Only the accountable manager with `platform.workstream.outcomes.reconcile.v1` can submit
+`ReconcileWorkOutcomesAsync`. Copy the project's basis and requirement keys from the read. Link only the
+work, proposal sessions, findings, accepted sources and review attempts the agent inspected. Preserve the
+same mutation key and content on redelivery. Refresh and reassess when a receipt reports a changed basis.
+Use a separate authorized decision for exceptions or alternative rules. A link never supplies a verdict.
+
+With SDK and Testing 5.78.0 and WorkManagement.Contracts 5.34.0, start from the caller's team and
 project. Request `platform.team-roster.read.v2` for discovery. Declare each operation you implement
 under `provides`, with its exact versioned name, description, input and output schemas and replay
 policy. Declare services you need under `requires`. An outbound permission never advertises a skill.
@@ -82,7 +94,7 @@ dotnet new csweet-agent --name ResearchAgent --output ../ResearchAgent `
   --PublisherName "Example" `
   --AgentVersion 0.1.0 `
   --PrimaryCapability research.answer.v1 `
-  --SdkVersion 5.77.0
+  --SdkVersion 5.78.0
 cd ../ResearchAgent
 dotnet test
 ```
