@@ -138,6 +138,9 @@ public sealed partial class PlatformGitWorkspaceClient
             total = checked(total + entry.Length);
             if (total > limits.MaximumExpandedBytes)
                 throw new InvalidDataException($"The source snapshot exceeds the configured {limits.MaximumExpandedBytes}-byte content limit.");
+            // Old checkpoints can contain timestamp-based bytecode for an earlier edit
+            // of the same size. Validate every entry before dropping the generated cache.
+            if (parts.SkipLast(1).Any(IsPythonCache)) continue;
             var target = Path.GetFullPath(Path.Combine(root, relative));
             if (!target.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal)) throw new InvalidDataException("Invalid snapshot path.");
             if (relative.EndsWith('/')) { Directory.CreateDirectory(target); continue; }
@@ -175,6 +178,9 @@ public sealed partial class PlatformGitWorkspaceClient
         return output.ToArray();
     }
 
+    private static bool IsPythonCache(string name) =>
+        name.Equals("__pycache__", StringComparison.OrdinalIgnoreCase);
+
     private static IEnumerable<string> EnumerateSourceFiles(string root)
     {
         // The rest of .csweet is runtime-private, including on retained workspaces.
@@ -189,7 +195,8 @@ public sealed partial class PlatformGitWorkspaceClient
             if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
             if ((attributes & FileAttributes.Directory) != 0)
             {
-                if (Path.GetFileName(path) is not (".git" or ".csweet" or "node_modules" or ".venv")) directories.Push(path);
+                var name = Path.GetFileName(path);
+                if (name is not (".git" or ".csweet" or "node_modules" or ".venv") && !IsPythonCache(name)) directories.Push(path);
             }
             else yield return path;
         }

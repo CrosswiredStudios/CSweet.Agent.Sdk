@@ -69,6 +69,40 @@ public sealed class WorkspaceSyncTests : IDisposable
             throw new InvalidOperationException("Workspace transfer must not list tools.");
     }
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Workspace_restart_drops_stale_bytecode_from_retained_and_new_snapshots()
+    {
+        var workspace = new GitWorkspaceResult(Guid.NewGuid(), Guid.NewGuid(), "/workspace/remote-only",
+            Guid.NewGuid(), "InternalGit", "PullRequest", new string('a', 40), "Ready", false);
+        var source = Zip("src/__pycache__/player.cpython-313.pyc", "old bytecode");
+        var runtime = new AgentTestRuntime().RegisterCapability<GitWorkspaceSyncRequest, GitWorkspaceSyncResult>(
+            GitWorkspaceCapabilities.Sync, (request, _) =>
+            {
+                if (request.Direction == "push")
+                {
+                    source = request.Archive!;
+                    return Task.FromResult(new GitWorkspaceSyncResult());
+                }
+                return Task.FromResult(new GitWorkspaceSyncResult(source));
+            });
+        var git = runtime.CreateContext().Platform.Git;
+        var path = PlatformGitWorkspaceClient.LocalWorkspacePath(workspace.WorkspaceId);
+        try
+        {
+            var local = await git.MaterializeAsync(workspace, 1);
+            var cache = Path.Combine(path, "src", "__pycache__", "player.cpython-313.pyc");
+            Assert.False(File.Exists(cache));
+            Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
+            await File.WriteAllTextAsync(cache, "generated again");
+            await File.WriteAllTextAsync(Path.Combine(path, "src", "player.py"), "def create_player(): return 1");
+            await git.UploadAsync(local, 1);
+            using var zip = new ZipArchive(new MemoryStream(source));
+            Assert.Equal("src/player.py", Assert.Single(zip.Entries).FullName);
+            Assert.True(File.Exists(cache));
+        }
+        finally { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+    }
+
     [Fact]
     public async Task Materialization_preserves_edits_and_uploaded_source_recovers_after_restart()
     {
