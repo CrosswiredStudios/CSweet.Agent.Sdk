@@ -1,0 +1,12 @@
+{
+  "criteria": [
+    {
+      "evidence": "The approved source (Game pitch) specifies a controls guide covering arrow keys and space to launch. The submitted document covers both: arrow keys are mentioned under a dedicated heading, and space is documented with the action 'Launch'. No invented specifics are present. The source does not provide further detail about arrow-key behavior, so the minimal description is consistent with the available evidence.",
+      "satisfied": true
+    }
+  ],
+  "findings": [
+    "The arrow keys section ('Use the arrow keys.') is extremely terse and provides no description of what the arrow keys do in the game. The approved source does not specify arrow-key behavior beyond their inclusion in the guide, so this is not a missing requirement but could be improved if additional detail becomes available from the game design."
+  ],
+  "summary": "The controls guide covers the two subjects required by the approved source—arrow keys and space to launch—without introducing invented specifics. The content is minimal but accurate relative to the available evidence. The arrow-key description is notably sparse; if the game design later specifies arrow-key behavior (e.g., paddle movement), that detail could be added, but its absence is not a defect against the current approved source."
+}

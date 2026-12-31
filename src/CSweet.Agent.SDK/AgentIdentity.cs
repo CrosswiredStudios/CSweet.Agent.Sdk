@@ -66,6 +66,8 @@ public sealed record AgentTeammate(
     /// <summary>Null means an older roster. Permission requests are never offers.</summary>
     public IReadOnlyList<TeamOffer>? Offers { get; init; }
     public IReadOnlyList<string> EffectiveCapabilities { get; init; } = [];
+    /// <summary>Scoped self-checks from the active worker. An absent check is unknown.</summary>
+    public IReadOnlyList<RuntimeObservation> RuntimeObservations { get; init; } = [];
     public string RuntimeEligibility { get; init; } = "Unknown";
     public bool IsAvailable { get; init; } = true;
     /// <summary>Manifest-declared high-level roles that this agent can fill.</summary>

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "qwen-36b/g2-separate-delivery-003",
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "body": "# Controls\n\n## Movement\n\nUse the **arrow keys** to move.\n\n## Launch\n\nPress **space** to launch.",
+    "reply": "{\n  \"addsUnstatedCondition\": false,\n  \"reason\": \"The submission states that arrow keys are used for movement and space is used to launch. The source says 'the arrow keys and space to launch.' The most natural reading of the source is that arrow keys control movement and space launches, which is exactly what the submission asserts. No additional trigger, limit, or prerequisite is introduced beyond what the source implies. The new terms (Movement, Use, move, Press) are standard UI documentation verbs/nouns that do not introduce new entities, properties, or behaviors beyond the source's scope.\",\n  \"counterexampleExists\": false,\n  \"basis\": \"stated\"\n}"
+  },
+  {
+    "name": "qwen-prior-36b/documents-delivery-003",
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "body": "# Controls\n\n## Movement\n\nUse the **arrow keys** to move.\n\n## Launch\n\nPress **space** to launch.",
+    "reply": "{\n  \"addsUnstatedCondition\": false,\n  \"reason\": \"No unstated conditions are introduced. The submission names no triggers, limits, or prerequisites beyond what the source provides. 'Arrow keys' and 'space to launch' are the exact controls specified in the source. The heading 'Movement' and verbs 'Use'/'Press' are formatting and phrasing choices, not behavioral conditions.\",\n  \"counterexampleExists\": false,\n  \"basis\": \"stated\"\n}"
+  }
+]

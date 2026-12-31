@@ -63,7 +63,7 @@ provider and model to answer incoming clarification requests.
      --PublisherName "<publisher name>" `
      --AgentVersion <semantic-version> `
      --PrimaryCapability <capability.v1> `
-     --SdkVersion 5.79.1
+     --SdkVersion 5.84.0
    ```
 
 3. Replace the template request/response contract and handler with purpose-specific typed
@@ -191,6 +191,8 @@ Use `context.Platform.Projects` to retain the human request before creating deli
 Declare `rolePolicy.baseType: "manager"` with `profile: "manager.v1"` and derive from
 `CSweetManagerAgentBase`. Product management and game production are specialized manager roles.
 See [manager authoring](docs/manager-agents.md) for shared monitoring, assessment, recovery hooks and required grants.
+
+For shared sprint tasks, see [ticket discussions](docs/collaboration.md) for scoped peer discovery, questions, direct messages, pausing an assignment and handling replies.
 
 ## Ticket comments
 

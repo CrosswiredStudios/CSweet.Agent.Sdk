@@ -1,0 +1,36 @@
+[
+  {
+    "reason": "The draft matches the approved source: the controls guide for arrow keys and space to launch is already verified and completed in existing work, so it is preserved rather than redone, and the current independent approval is reused. The only missing work is correcting docs/score.md for Prism Break to state each brick earns 10 points, with no other files modified. Assignment 2 is a single, disjoint, executable Task under the required Epic/Story containers, with testable criteria and its own independent quality-stage approval. No new scope, duplication, spending, QA override, or owner-reserved decision is introduced.",
+    "withinApprovedScope": true,
+    "results": [
+      {
+        "statement": "Correct only docs/score.md for Prism Break so it states that each brick earns 10 points, without altering the accepted controls guide, and present the change for the existing independent quality-stage approval.",
+        "sourceIndexes": [
+          1
+        ],
+        "assignmentIndexes": [
+          2
+        ],
+        "separateReview": true
+      }
+    ],
+    "waiting": []
+  },
+  {
+    "reason": "The draft matches the approved source: it creates one executable Task under the required Epic/Story containers to edit only docs/score.md so Prism Break bricks earn 10 points, preserves the accepted arrow-keys/space controls guide (already completed as existing work G-1), and reuses the existing independent quality-stage approval rather than creating a new approval process. No new scope, duplicate work, spending, QA override, or owner-reserved decision is introduced, and the review criteria are testable against the source.",
+    "withinApprovedScope": true,
+    "results": [
+      {
+        "statement": "Correct only docs/score.md for Prism Break so that each brick earns 10 points, preserving the accepted controls guide and reusing the current independent approval.",
+        "sourceIndexes": [
+          1
+        ],
+        "assignmentIndexes": [
+          2
+        ],
+        "separateReview": true
+      }
+    ],
+    "waiting": []
+  }
+]

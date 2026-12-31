@@ -12,6 +12,12 @@ public sealed class AgentTestHost(
     private readonly AgentDeliveryDispatcher _dispatcher = new(agent, NullLogger.Instance);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Invoke the same optional activation hook used before the first delivery on a connected worker.</summary>
+    public Task ActivateAsync(AgentActivationContext activation, CancellationToken cancellationToken = default) =>
+        agent is IAgentActivationHandler handler
+            ? handler.OnActivatedAsync(activation, platform.CreateContext(businessId, installationId, identity), cancellationToken)
+            : Task.CompletedTask;
+
     /// <summary>Reuse the event ID on redelivery. Each delivery gets its own work identity and callback context.</summary>
     public Task<AgentWorkResult> DeliverEventAsync(string eventType, object data, Guid? eventId = null,
         string? correlationId = null, CancellationToken cancellationToken = default)

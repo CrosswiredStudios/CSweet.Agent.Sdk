@@ -1,0 +1,42 @@
+{
+  "rationale": "The prior proposal (index 2) was rejected because it described publishing a single unsourced summary, which does not satisfy the approved source requiring one bilingual Field Guide at guide/both.md with both English and French content. Two increments are needed: one to author the bilingual guide file and one to verify its content and structure. The open work item G-2 (review capture) is unrelated to this deliverable and remains open.",
+  "amendments": [],
+  "increments": [
+    {
+      "kind": "Task",
+      "title": "Author bilingual Field Guide at guide/both.md",
+      "description": "Create guide/both.md containing a Field Guide with clearly separated English and French sections. The file must be a single bilingual document as specified in the approved source.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "File guide/both.md exists in the repository",
+        "File contains a clearly labeled English section with Field Guide content",
+        "File contains a clearly labeled French section with Field Guide content",
+        "Both sections are present in the same file (guide/both.md)"
+      ],
+      "plannedEdits": ["guide/both.md"],
+      "verifications": [],
+      "dependsOn": []
+    },
+    {
+      "kind": "Task",
+      "title": "Verify bilingual Field Guide structure and content",
+      "description": "Review guide/both.md to confirm it contains both English and French Field Guide sections, is properly structured, and meets the bilingual requirement from the approved source.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "guide/both.md is confirmed to contain both English and French sections",
+        "Each section is clearly delineated and readable",
+        "Content constitutes a Field Guide (not an unsourced summary)"
+      ],
+      "plannedEdits": [],
+      "verifications": [],
+      "dependsOn": [0]
+    }
+  ],
+  "coverage": [
+    {
+      "kind": "next",
+      "indexes": [0, 1],
+      "reason": "Finding 0 (English version) and Finding 1 (French version) are both satisfied by the single bilingual file guide/both.md. Increment 0 authors the file with both language sections; increment 1 verifies completeness. The prior proposal (index 2) was rejected for producing an unsourced summary rather than the required bilingual Field Guide."
+    }
+  ]
+}

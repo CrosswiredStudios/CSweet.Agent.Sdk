@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -65,13 +66,18 @@ public sealed record AgentModelJsonRequest<T>(string Operation) where T : class
 /// problem, so the model repairs that answer instead of producing a different one. This keeps the model responsible for
 /// judgment and code responsible for bookkeeping.
 /// </summary>
-public static class AgentModelJson
+public static partial class AgentModelJson
 {
+    private static readonly ActivitySource Inference = new("CSweet.Agent.SDK.Decisions");
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private static readonly string Fence = new('`', 3);
 
-    public static async Task<T> ReadAsync<T>(IChatClient client, IReadOnlyList<ChatMessage> messages,
-        AgentModelJsonRequest<T> request, CancellationToken cancellationToken) where T : class
+    public static Task<T> ReadAsync<T>(IChatClient client, IReadOnlyList<ChatMessage> messages,
+        AgentModelJsonRequest<T> request, CancellationToken cancellationToken) where T : class =>
+        ReadCoreAsync(client, messages, request, 0, null, cancellationToken);
+
+    private static async Task<T> ReadCoreAsync<T>(IChatClient client, IReadOnlyList<ChatMessage> messages,
+        AgentModelJsonRequest<T> request, int start, Func<int, Task>? reserve, CancellationToken cancellationToken) where T : class
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(messages);
@@ -86,9 +92,29 @@ public static class AgentModelJson
             options.ResponseFormat = ChatResponseFormat.ForJsonSchema(schema, request.SchemaName ?? SchemaNameFor(request.Operation));
         var original = messages.ToArray();
         var conversation = new List<ChatMessage>(original);
-        for (var attempt = 0; ; attempt++)
+        for (var attempt = start; ; attempt++)
         {
-            var response = await client.GetResponseAsync(conversation, options, cancellationToken);
+            if (reserve is not null) await reserve(attempt);
+            using var span = Inference.StartActivity("decision.attempt");
+            span?.SetTag("decision.operation", request.Operation);
+            span?.SetTag("decision.attempt", attempt + 1);
+            span?.SetTag("decision.corrections_remaining", request.CorrectionLimit - attempt);
+            span?.SetTag("decision.input_characters", conversation.Sum(m => (long)m.Text.Length));
+            ChatResponse response;
+            try { response = await client.GetResponseAsync(conversation, options, cancellationToken); }
+            catch (PlatformCapabilityException e) when (e.FailureCode == "llm.output_incomplete")
+            {
+                response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "")) { FinishReason = ChatFinishReason.Length };
+            }
+            catch (Exception e)
+            {
+                span?.SetStatus(ActivityStatusCode.Error, e.GetType().Name);
+                throw;
+            }
+            span?.SetTag("gen_ai.response.model", response.ModelId);
+            span?.SetTag("gen_ai.usage.input_tokens", response.Usage?.InputTokenCount);
+            span?.SetTag("gen_ai.usage.output_tokens", response.Usage?.OutputTokenCount);
+            span?.SetTag("decision.finish", response.FinishReason?.ToString() ?? "unknown");
             var text = response.Text.Trim();
             try
             {
@@ -99,6 +125,8 @@ public static class AgentModelJson
             }
             catch (AgentModelJsonException error) when (attempt < request.CorrectionLimit)
             {
+                span?.SetStatus(ActivityStatusCode.Error, "decision.rejected");
+                span?.SetTag("decision.problem", AgentOperatingStateKey.Create("validation", error.Problem));
                 conversation.Clear();
                 conversation.AddRange(original);
                 conversation.Add(new(ChatRole.Assistant, text.Length > request.MaxEchoCharacters ? text[..request.MaxEchoCharacters] : text));
@@ -106,6 +134,8 @@ public static class AgentModelJson
             }
             catch (AgentModelJsonException error)
             {
+                span?.SetStatus(ActivityStatusCode.Error, "decision.exhausted");
+                span?.SetTag("decision.problem", AgentOperatingStateKey.Create("validation", error.Problem));
                 throw new AgentModelJsonException(
                     $"{request.Operation}: the model reply was not accepted after {attempt + 1} attempt(s): {error.Problem}",
                     error.Problem, attempt + 1);

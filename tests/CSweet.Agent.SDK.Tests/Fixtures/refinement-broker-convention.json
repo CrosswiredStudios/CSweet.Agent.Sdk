@@ -1,0 +1,5 @@
+{
+  "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+  "body": "# Scoring\n\nEach brick destroyed awards 10 points.",
+  "reply": "{\"reason\":\"The submission states that each brick destroyed awards 10 points. The source explicitly says 'each brick is worth 10 points.' The new terms 'destroyed' and 'awards' are natural synonyms for the source's 'incorrect scoring reference' being corrected to a value per brick. 'Destroyed' describes the event of hitting a brick in a brick game, and 'awards' is a synonym for 'is worth.' The meaning is preserved.\",\"addition\":\"none\",\"counterexampleExists\":false,\"basis\":\"stated\"}"
+}

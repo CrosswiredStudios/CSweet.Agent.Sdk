@@ -144,7 +144,11 @@ public sealed class EvidencePolicyTests
 
     internal sealed class Inference : IChatClient
     {
-        private readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(3) };
+        // A series of independent local-server judgments must not inherit a connection
+        // the server retired during the previous generation. Do not replay failed posts.
+        private readonly HttpClient http = new(new SocketsHttpHandler {
+            PooledConnectionLifetime = TimeSpan.Zero, AllowAutoRedirect = false
+        }) { Timeout = TimeSpan.FromMinutes(3) };
         public void Dispose() => http.Dispose();
         public object? GetService(Type type, object? key = null) => null;
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
@@ -162,8 +166,17 @@ public sealed class EvidencePolicyTests
             }, cancellationToken);
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var choice = json.GetProperty("choices")[0];
+            long? Count(string key) => json.TryGetProperty("usage", out var usage) &&
+                usage.ValueKind == JsonValueKind.Object && usage.TryGetProperty(key,out var n) &&
+                n.ValueKind == JsonValueKind.Number && n.TryGetInt64(out var count) ? count : null;
             return new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                json.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()!));
+                choice.GetProperty("message").GetProperty("content").GetString()!)) {
+                ModelId = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL"),
+                Usage = new() { InputTokenCount = Count("prompt_tokens"), OutputTokenCount = Count("completion_tokens") },
+                FinishReason = choice.TryGetProperty("finish_reason",out var finish) && finish.GetString() is string reason
+                    ? new ChatFinishReason(reason) : null
+            };
         }
     }
 }

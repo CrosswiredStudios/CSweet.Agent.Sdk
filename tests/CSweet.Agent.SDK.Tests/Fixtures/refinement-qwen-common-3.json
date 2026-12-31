@@ -1,0 +1,48 @@
+{
+  "rationale": "Two findings require evidence notes for May (newsletter and archive both cite May). The desk log is the authoritative source. The proposed item (index 2) is rejected: it publishes a single unsourced summary, does not reference the desk log, and does not produce per-month evidence notes. Two new increments are created—one per cited month—each producing an independently reviewed evidence note referencing the desk log. The existing investigation G-2 is left untouched.",
+  "amendments": [],
+  "increments": [
+    {
+      "kind": "Task",
+      "title": "Create May evidence note referencing desk log",
+      "description": "Write an evidence note in records/may.md documenting the May loan count of 82 as recorded in the desk log. This note supports both the newsletter and archive claims for May.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "records/may.md exists and contains the May loan count of 82",
+        "The note explicitly references the desk log as the source",
+        "The note is structured for independent review"
+      ],
+      "plannedEdits": ["records/may.md"],
+      "verifications": [],
+      "dependsOn": [],
+      "findings": [0, 1]
+    },
+    {
+      "kind": "Task",
+      "title": "Create June evidence note referencing desk log",
+      "description": "Write an evidence note in records/june.md documenting the June loan count of 97 as recorded in the desk log. This note supports the June claim independently.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "records/june.md exists and contains the June loan count of 97",
+        "The note explicitly references the desk log as the source",
+        "The note is structured for independent review"
+      ],
+      "plannedEdits": ["records/june.md"],
+      "verifications": [],
+      "dependsOn": [],
+      "findings": []
+    }
+  ],
+  "coverage": [
+    {
+      "kind": "next",
+      "indexes": [0],
+      "reason": "The newsletter's May loan count is now supported by the evidence note in records/may.md referencing the desk log (increment 0)."
+    },
+    {
+      "kind": "next",
+      "indexes": [0],
+      "reason": "The archive's May loan count is now supported by the same evidence note in records/may.md referencing the desk log (increment 0), since both cite the same month and the same observation is reused."
+    }
+  ]
+}

@@ -20,6 +20,27 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
         if (delivery.Kind == AgentWorkKind.ConfigurationUpdate)
             return await ApplyConfigurationUpdateAsync(delivery, cancellationToken);
 
+        if (delivery.Kind == AgentWorkKind.Capability &&
+            delivery.Name == WorkManagementCapabilityNames.ExecutionRun &&
+            TicketDialogue.TryRead(delivery.Payload, out var assignment, out var directory))
+        {
+            context = context.WithTicket(assignment, directory);
+            if (agent is CSweetAgentBase participant && directory.Observations.Length != 0 &&
+                await TicketDialogue.ReconcileAsync(participant, assignment, context, cancellationToken) is { } consultation)
+                return new(consultation);
+            if (context.Collaboration?.Answers is { } answers)
+            {
+                // Existing workers read work-input. Keep the original envelope, including extension
+                // fields unknown to this SDK, and pass the same untrusted evidence to their callback.
+                var payload = System.Text.Json.Nodes.JsonNode.Parse(delivery.Payload.GetRawText())!.AsObject();
+                var evidence = new WorkExecutionEvidence(WorkInputRequest.EvidenceKind, "Peer evidence and proposed plan",
+                    JsonSerializer.Serialize(new { answers, context.Collaboration.ProposedPlan }, JsonSerializerOptions.Web),
+                    "application/json");
+                payload["evidence"]!.AsArray().Add(JsonSerializer.SerializeToNode(evidence, JsonSerializerOptions.Web));
+                delivery = delivery with { Payload = JsonSerializer.SerializeToElement(payload) };
+            }
+        }
+
         var result = delivery.Kind switch
         {
             AgentWorkKind.Capability => await agent.ExecuteCapabilityAsync(
@@ -68,6 +89,8 @@ internal sealed class AgentDeliveryDispatcher(ICSweetAgent agent, ILogger logger
                 delivery.Payload,
                 DateTimeOffset.UtcNow,
                 delivery.CorrelationId);
+        if (agent is CSweetAgentBase respondent && await TicketDialogue.ReplyAsync(respondent, envelope, context, cancellationToken))
+            return AgentWorkResult.Success(new { acknowledged = true });
         if (agent is CSweetAgentBase inquiryAgent && await DecisionInquiry.DispatchAsync(inquiryAgent, envelope, context, cancellationToken))
             return AgentWorkResult.Success(new { acknowledged = true });
         if (agent is CSweetManagerAgentBase managerAgent && await ManagerIncidentCoordinator.DispatchAsync(managerAgent, envelope, context, cancellationToken))

@@ -13,7 +13,8 @@ public sealed class ArtifactTaskDeliveryHandoffTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ActualDocumentCreationSubmissionPersistenceAndIndependentReviewUseTheSameContract(bool ambiguousHistory, bool olderFirst)
+    [InlineData(false, false, "specialist-execution")]
+    public async Task ActualDocumentCreationSubmissionPersistenceAndIndependentReviewUseTheSameContract(bool ambiguousHistory, bool olderFirst, string stage = "development")
     {
         var authorInstallation = Guid.NewGuid(); var reviewerInstallation = Guid.NewGuid();
         var artifact = Guid.NewGuid(); var revision = Guid.NewGuid(); var now = DateTimeOffset.UtcNow;
@@ -24,14 +25,16 @@ public sealed class ArtifactTaskDeliveryHandoffTests
         {
             Id = Guid.NewGuid(), Title = "Runtime validation", PlanningRevision = 1, Planning = planning,
             Delivery = new(Guid.Empty, [], [], []) { DeliveryKind = "Artifact", DeliveryPlanId = Guid.NewGuid() },
-            StageAssignments = [new("development", "AgentInstallation", Guid.NewGuid(), authorInstallation),
+            StageAssignments = [new(stage, "AgentInstallation", Guid.NewGuid(), authorInstallation),
                 new("quality", "AgentInstallation", Guid.NewGuid(), reviewerInstallation)]
         };
         var assignment = JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with
         {
             Scope = WorkExecutionScopes.Task, SprintId = Guid.NewGuid(), SprintExecutionId = Guid.NewGuid(), PolicyRevisionId = Guid.NewGuid(),
             OrganizationId = Guid.NewGuid(), BoardId = Guid.NewGuid(), ItemId = item.Id, StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
-            StageKey = "development", Input = JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Guid.NewGuid(), Guid.NewGuid(), 1, planning), Json),
+            StageKey = stage, PermittedOutcomes = stage == "development" ? [] : ["completed","code-published"],
+            Input = JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Guid.NewGuid(), Guid.NewGuid(), 1, planning)
+                { AllowedOutcomeCodes = stage == "development" ? [] : ["completed","code-published"] }, Json),
             Instructions = "Deliver validation", PriorOutcomes = [], Evidence = [], Item = JsonSerializer.SerializeToElement(new { })
         };
         ArtifactDocument? saved = null; var submissions = 0; var inference = 0; var artifactReads = 0;
@@ -64,22 +67,41 @@ public sealed class ArtifactTaskDeliveryHandoffTests
             .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (request, _) =>
             {
                 inference++;
-                if (inference == 1) return Task.FromResult(JsonSerializer.SerializeToElement(new { text = content, role = "assistant" }));
+                if (inference == 1)
+                {
+                    var messages = request.GetProperty("messages");
+                    var guidance = messages[0].GetProperty("text").GetString();
+                    Assert.DoesNotContain("read_assigned_source",guidance);
+                    Assert.DoesNotContain("snapshot commit",guidance);
+                    Assert.Contains("Validate runtime API",messages.EnumerateArray().Last().GetProperty("text").GetString());
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new { text = content, role = "assistant" }));
+                }
                 Assert.Contains("API names and feasibility assertions", request.GetProperty("messages")[0].GetProperty("text").GetString());
                 var prompt = JsonSerializer.Deserialize<JsonElement>(request.GetProperty("messages").EnumerateArray().Last().GetProperty("text").GetString()!);
                 Assert.Equal(content, prompt.GetProperty("content").GetString());
                 Assert.Equal(revision, prompt.GetProperty("revisionId").GetGuid());
+                Assert.True(prompt.GetProperty("independentAssignment").GetBoolean());
                 Assert.Contains("Version-specific upstream source", prompt.GetProperty("reviewEvidence").GetRawText());
                 var report = new WorkArtifactQualityResult(artifact, revision, sha, true, "Reviewed exact API evidence",
                     [new(planning.AcceptanceCriteria.Single(), true, "Document contains concrete API evidence")], []);
                 return Task.FromResult(JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(report, Json), role = "assistant" }));
             });
         var authorContext = runtime.CreateContext(assignment.OrganizationId.ToString(), authorInstallation.ToString());
+        var client = authorContext.CreateChatClient(new(Guid.NewGuid(), "test"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ArtifactTaskDelivery.ExecuteAsync(
+            assignment with { PermittedOutcomes = ["code-published"] }, item, authorContext, client, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ArtifactTaskDelivery.ExecuteAsync(
+            assignment, item with { PlanningRevision = 2 }, authorContext, client, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ArtifactTaskDelivery.ExecuteAsync(
+            assignment with { AgentInstallationId = reviewerInstallation }, item, authorContext, client, default));
+        Assert.Equal(0,inference);
+        Assert.Null(saved);
         var authored = await ArtifactTaskDelivery.ExecuteAsync(assignment, item, authorContext,
             authorContext.CreateChatClient(new(Guid.NewGuid(), "test")), default);
         Assert.Equal(1, submissions);
         var outcome = JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(authored.Value!.Value.GetRawText(), Json)!;
         Assert.True(WorkArtifactDelivery.TryRead(outcome.Output, out var delivered));
+        Assert.Equal(stage == "development" ? "artifact-delivered" : "completed",outcome.OutcomeCode);
         Assert.Equal(revision, delivered.RevisionId);
         var qa = assignment with
         {

@@ -1,5 +1,7 @@
 # Agent SDK documentation
 
+See [incremental decisions and evidence](incremental-decisions.md) for recovery across callbacks, selective correction, evidence lookup and diagnostics.
+
 Start with [Creating an agent](creating-an-agent.md) to take a .NET project from its first callback through testing and import. For the standalone repository layout and completion checklist, use the [agent authoring contract](../AGENT_AUTHORING.md).
 
 ## Define and test an agent

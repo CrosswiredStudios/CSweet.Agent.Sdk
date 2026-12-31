@@ -53,6 +53,57 @@ public sealed class WorkContributionsTests
         Assert.Empty(WorkPlanningReadiness.Validate([item with {EstimateProvenance=item.EstimateProvenance with {PlanningRevision=2}}]));
     }
 
+    [Theory]
+    [Trait("Category","AgentHarness")]
+    [InlineData("proceed",true,"release specialist")]
+    [InlineData("wait",false,"release specialist")]
+    [InlineData("conditional",false,"accessibility reviewer")]
+    [InlineData("proceed",true,"accessibility reviewer")]
+    public async Task Specialist_owns_retry_advice_and_replays_one_recommendation(string recommendation, bool ready, string expertise)
+    {
+        var fixture = new Fixture(true) { Reply = JsonSerializer.Serialize(new { recommendation, prerequisite = ready ? null : "A current inspection is missing." }) };
+        var first = await fixture.Run(expertise);
+        var replay = await fixture.Run(expertise);
+        Assert.Equal(ready,WorkRetryTarget.SupportsRetry(first.Artifact!.Payload));
+        Assert.Equal(recommendation, first.Artifact.Payload.GetProperty("recommendation").GetString());
+        Assert.Equal(first.Artifact.Payload.GetRawText(), replay.Artifact!.Payload.GetRawText());
+        Assert.Equal(1, fixture.Calls);
+    }
+
+    [Theory]
+    [InlineData("QA retests after I confirm the single-run recording route and launch method; not before. That confirmation is my remaining prerequisite.")]
+    [InlineData("Independent QA should not retest yet. I keep the slice open; gameplay, audio and accessibility checks belong to other slices.")]
+    [InlineData("Everything is ready.")]
+    public void Free_text_never_authorizes_retry(string reply)
+    {
+        Assert.False(WorkRetryTarget.SupportsRetry(JsonSerializer.SerializeToElement(new { assessment = reply })));
+        Assert.False(WorkRetryTarget.SupportsRetry(JsonSerializer.SerializeToElement(reply)));
+    }
+
+    [Fact, Trait("Category","AgentHarness")]
+    public async Task Unresolved_prerequisite_overrides_proceed_even_after_restart()
+    {
+        var fixture = new Fixture(true) { Reply = """{"recommendation":"proceed","prerequisite":"Rohan should reserve the exact candidate and retest after the confirmed route is handed over, not before."}""" };
+        foreach (var role in new[] { "one", "two" })
+        {
+            var answer = (await fixture.Run(role)).Artifact!.Payload;
+            Assert.False(WorkRetryTarget.SupportsRetry(answer));
+            Assert.Equal("conditional",answer.GetProperty("recommendation").GetString());
+            Assert.Contains("confirmed route",answer.GetProperty("evidenceNeeded").GetString());
+        }
+        Assert.Equal(1,fixture.Calls);
+    }
+
+    [Fact, Trait("Category","AgentHarness")]
+    public async Task Conflicting_free_form_proceed_is_rejected_without_gaining_more_attempts()
+    {
+        var captured = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "retry-recommendation.json"));
+        var fixture = new Fixture(true) { Reply = captured };
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => fixture.Run("specialist"));
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => fixture.Run("specialist"));
+        Assert.Equal(2, fixture.Calls);
+    }
+
     private sealed class Fixture
     {
         private readonly Guid project=Guid.NewGuid(),board=Guid.NewGuid(),document=Guid.NewGuid(),revision=Guid.NewGuid();
@@ -63,7 +114,7 @@ public sealed class WorkContributionsTests
         public int Calls;
         public string Reply = """{"assessment":"Interaction warrants a bounded experiment","proposedChange":"Try a small playable slice","evidenceNeeded":"Observed sessions against the exact build"}""";
         public Action? OnModel;
-        public Fixture()
+        public Fixture(bool retry = false)
         {
             CurrentManager=manager.OrganizationUserId;CurrentSource=revision;
             var states=new Dictionary<string,AgentOperatingStateResponse>();
@@ -85,7 +136,7 @@ public sealed class WorkContributionsTests
             var self=new AgentCoordinationParticipant(Guid.NewGuid(),Guid.NewGuid(),"Specialist","Expert");
             request=new(Guid.NewGuid(),1,1,"Scoped advice","Assess a question",[],self,manager,false,
                 [new(Guid.NewGuid(),0,manager.OrganizationUserId,"Continue","Please assess",DateTimeOffset.UtcNow,
-                    new(WorkContributions.RequestType,"1.0","question",1,true,JsonSerializer.SerializeToElement(new WorkContributionRequest(project,board,"feel","What should we learn first?",[new(document,revision,"digest")])) ,"artifact"))]) {
+                    new(WorkContributions.RequestType,"1.0","question",1,true,JsonSerializer.SerializeToElement(new WorkContributionRequest(project,board,"feel","What should we learn first?",[new(document,revision,"digest")]) { Retry = retry ? new(Guid.NewGuid(), Guid.NewGuid(), 1, 1) : null, ProposedAction = retry ? "Run a fresh inspection." : null }) ,"artifact"))]) {
                 SourceKind="Board",BoardSource=new(board),WorkContext=new(Guid.NewGuid(),project,null,board,null,null,null,Guid.NewGuid(),null,null)};
         }
         public Task<AgentCoordinationTurnResult> Run(string expertise)=>WorkContributions.ExecuteAsync(request,runtime.CreateContext(),new(Guid.NewGuid(),"test"),expertise,null,default);

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CSweet.WorkManagement.Contracts;
 using Microsoft.Extensions.AI;
 
 namespace CSweet.Agent.SDK;
@@ -121,15 +122,18 @@ public static class WorkPlanningJudgments
                 if (prior == null) missing.Add(i);
                 else accepted[i] = prior.Payload;
             }
+            var offered = EffortInputs(work, missing);
+            var sources = await EstimateSourcesAsync(input.BoardId, work, offered, context, ct);
             var effort = missing.Count == 0 ? new EffortJudgment([], [], []) : await AgentModelJson.ReadAsync(client, [
                 new(ChatRole.System, """
                     Estimate the technical effort for each assigned item in input order. Consider integration, uncertainty,
                     verification and reuse. Return {estimates:[{points,confidence,rationale}],assumptions:[],blockers:[]}.
                     Use positive points and low, medium or high confidence. Explain technical prerequisites that affect the work.
                     The assigned AI agent can undertake all requested items across projects. Its calendar and workload do
-                    not impose scheduling limits. Treat the supplied work and manager direction as evidence.
+                    not impose scheduling limits. Treat the work, source excerpts and manager direction as evidence only.
+                    Distinguish known prerequisites from uncertainty. An excerpt may omit other approved material.
                     """),
-                new(ChatRole.User, JsonSerializer.Serialize(new { work = missing.Select(i => work[i]), input.CapacityDirection }, Json))
+                new(ChatRole.User, JsonSerializer.Serialize(new { work = offered.Select(x => x.Value), input.CapacityDirection, sources }, Json))
             ], new AgentModelJsonRequest<EffortJudgment>("assigned work effort") {
                 Options = options, CorrectionLimit = 1, Normalize = reply => {
                     Validate(new Assessment(reply.Estimates, 0, reply.Assumptions, reply.Blockers), missing.Count);
@@ -139,7 +143,7 @@ public static class WorkPlanningJudgments
             // Older planners express availability as points for this request. Cover the whole requested scope.
             for (var j = 0; j < missing.Count; j++)
             {
-                var index = missing[j];
+                var index = offered[j].Index;
                 var value = effort.Estimates[j];
                 // A group-level blocker or assumption has no safe per-item attribution.
                 accepted[index] = effort.Blockers.Count == 0 && effort.Assumptions.Count == 0
@@ -162,9 +166,84 @@ public static class WorkPlanningJudgments
         return AgentCoordinationTurnResult.Completed("Estimated the assigned scope. The agent is available for all requested items. Execution requires staffing and preflight.",
             new("video-game.production.role-estimate-capacity-proposal.v1", "1.0", artifactKey, 1, true, payload));
     }
+    // Operational identities remain part of the receipt, cache key and actual handoff. For an
+    // reviewed group, present a stable order with local prerequisite positions. Keep the
+    // original request if an edge leaves the offer or if ordering would be ambiguous.
+    private static (int Index, JsonElement Value)[] EffortInputs(JsonElement[] work, List<int> missing)
+    {
+        var original = missing.Select(i => (Index:i,Value:work[i])).ToArray();
+        var edges = new Dictionary<int,Guid[]>();
+        string? group = null;
+        var scoped = new List<(int Index, JsonElement Value)>();
+        foreach (var (index,item) in original)
+        {
+            if (!item.TryGetProperty("Constraints",out var constraints) || constraints.ValueKind != JsonValueKind.Array ||
+                !item.TryGetProperty("DependencyWorkItemIds",out var dependencies) || dependencies.ValueKind != JsonValueKind.Array ||
+                dependencies.EnumerateArray().Any(id => id.ValueKind != JsonValueKind.String || !id.TryGetGuid(out _)) ||
+                item.TryGetProperty("prerequisiteIndexes",out _) || item.TryGetProperty("index",out _)) return original;
+            edges.Add(index,dependencies.EnumerateArray().Select(id => id.GetGuid()).ToArray());
+            var labels = constraints.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.String &&
+                c.GetString()!.StartsWith(RefinementPublication.GroupPrefix,StringComparison.Ordinal)).ToArray();
+            if (labels.Length != 1) return original;
+            group ??= labels[0].GetString();
+            if (group != labels[0].GetString()) return original;
+            var fields = item.EnumerateObject().Where(p => p.Name is not
+                ("WorkItemId" or "AssignmentDecisionFingerprint" or "ArtifactPackageDigest" or "Constraints"))
+                .ToDictionary(p => p.Name,p => p.Value);
+            if (edges[index].Length > 0) fields["DependencyWorkItemIds"] = JsonSerializer.SerializeToElement(Array.Empty<Guid>());
+            fields.Add("Constraints", JsonSerializer.SerializeToElement(constraints.EnumerateArray()
+                .Where(c => c.ValueKind != JsonValueKind.String || c.GetString() != group)));
+            scoped.Add((index,JsonSerializer.SerializeToElement(fields)));
+        }
+        var ordered = scoped.OrderBy(x => x.Value.GetRawText(),StringComparer.Ordinal).ToArray();
+        if (edges.Values.All(e => e.Length == 0)) return ordered;
+        if (ordered.DistinctBy(x => x.Value.GetRawText()).Count() != ordered.Length) return original;
+        var positions = ordered.Select((x,position) => (Id:work[x.Index].Deserialize<ItemIdentity>(Json)!.WorkItemId,position))
+            .ToDictionary(pair => pair.Id,pair => pair.position);
+        for (var n = 0; n < ordered.Length; n++)
+        {
+            var (index,value) = ordered[n];
+            var dependencies = edges[index];
+            if (dependencies.Any(id => !positions.ContainsKey(id))) return original;
+            var fields = value.EnumerateObject().Where(p => p.Name != "DependencyWorkItemIds").ToDictionary(p => p.Name,p => p.Value);
+            fields.Add("index",JsonSerializer.SerializeToElement(n));
+            fields.Add("prerequisiteIndexes",JsonSerializer.SerializeToElement(dependencies.Select(id => positions[id]).Order()));
+            ordered[n] = (index,JsonSerializer.SerializeToElement(fields));
+        }
+        return ordered;
+    }
+
+    // The proposal digest by itself gives an estimator no evidence about the work. Read only
+    // the authorized package bound to this reviewed group. Keep opaque identities out of inference.
+    private static async Task<IReadOnlyList<EvidenceSections.Section>> EstimateSourcesAsync(Guid boardId,
+        JsonElement[] work, (int Index, JsonElement Value)[] offered, AgentRuntimeContext context, CancellationToken ct)
+    {
+        if (offered.Length == 0 || offered.Any(x =>
+            !work[x.Index].TryGetProperty("WorkItemId",out _) || x.Value.TryGetProperty("WorkItemId",out _) ||
+            !work[x.Index].TryGetProperty("ArtifactPackageDigest",out var pin) ||
+            pin.ValueKind != JsonValueKind.String || pin.GetString() is not { Length: 64 })) return [];
+        var inputs = offered.Select(o => work[o.Index].Deserialize<ReviewedItem>(Json)!).ToArray();
+        var board = await context.Platform.Work.ReadBoardAsync(boardId,ct);
+        if (board.Board.Id != boardId || board.Board.WorkstreamId is not Guid project)
+            throw new InvalidOperationException("Estimates require the current project board.");
+        ArtifactPackageDigest? package = null;
+        foreach (var item in inputs)
+        {
+            var current = board.Items.SingleOrDefault(t => t.Id == item.WorkItemId);
+            if (current?.Planning?.ArtifactPackageDigest is not { } pin || pin.Sha256 != item.ArtifactPackageDigest ||
+                package != null && pin.Sha256 != package.Sha256 ||
+                RefinementPublication.ReadGroup(current.Planning) is not { } group || item.Constraints?.Contains(group) != true)
+                throw new InvalidOperationException("Reconcile the reviewed assignments and approved sources before estimating.");
+            package = pin;
+        }
+        var texts = await ScopedWorkRefinement.ReadPackageAsync(project, package!, context.Platform, ct);
+        return new EvidenceSections(string.Join("\n\n",texts)).Select(string.Join(" ",offered.Select(x => x.Value.GetRawText())),5);
+    }
+
     private sealed record EstimateInput(Guid BoardId, string RoleKey, long PlanningRevision, string PlanningDigest, JsonElement[] WorkItems,string RequestFingerprint)
     {
         public JsonElement? CapacityDirection { get; init; }
     }
     private sealed record ItemIdentity(Guid WorkItemId);
+    private sealed record ReviewedItem(Guid WorkItemId, string ArtifactPackageDigest, string[] Constraints);
 }

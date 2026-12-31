@@ -31,6 +31,10 @@ public sealed class OutcomeReaderTests
     [InlineData("complete", true, true)]
     [InlineData("missing", true, false)]
     [InlineData("restricted", true, false)]
+    [InlineData("restricted-last", true, false)]
+    [InlineData("changed-source", false, false)]
+    [InlineData("missing-source", false, false)]
+    [InlineData("same-source", true, true)]
     [InlineData("limit", true, false)]
     [InlineData("duplicate", false, false)]
     [InlineData("wrong-project", false, false)]
@@ -40,6 +44,7 @@ public sealed class OutcomeReaderTests
     public async Task Outcome_pages_preserve_scope_and_signal_gaps(string scenario, bool readable, bool complete)
     {
         var project = Guid.NewGuid();
+        var source = Guid.NewGuid();
         int calls = 0;
         var runtime = new AgentTestRuntime().RegisterCapability<ReadWorkOutcomesRequest, WorkOutcomePage>(
             PlatformCapabilities.WorkstreamOutcomesRead, (request, _) =>
@@ -51,9 +56,16 @@ public sealed class OutcomeReaderTests
                 var key = first || scenario == "duplicate" ? "score" : "controls";
                 WorkRequiredOutcome row = new(key, key, "criterion", null, 1, null, [], null, 0, "Unverified", ["no-coverage"], []);
                 return Task.FromResult(new WorkOutcomePage(scenario == "wrong-project" ? Guid.NewGuid() : project,
-                    new(2, !first && scenario == "stale" ? 2 : 1, "basis"), null, scenario == "empty-loop" ? [] : [row],
+                    new(2, !first && scenario == "stale" ? 2 : 1, "basis"), scenario switch
+                    {
+                        "same-source" => source,
+                        "changed-source" => first ? source : Guid.NewGuid(),
+                        "missing-source" => first ? source : null,
+                        _ => null
+                    }, scenario == "empty-loop" ? [] : [row],
                     first && scenario != "missing" || scenario == "limit" ? "more" : null,
-                    first && scenario == "restricted" ? ["restricted"] : [], scenario == "history", scenario == "limit" ? 3 : 2));
+                    (first && scenario == "restricted") || (!first && scenario == "restricted-last") ? ["restricted"] : [],
+                    scenario == "history", scenario == "limit" ? 3 : 2));
             });
         var reader = new Reader();
         var result = await new AgentTestHost(reader, runtime).ExecuteCapabilityAsync("observe", new { project });
