@@ -1,0 +1,8 @@
+{
+  "body": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys to control movement in the brick game.\n\n## Space\n\nPress the space key to launch.",
+  "reply": {
+    "reason": "The submission is a faithful, minimal restatement of the source. The source specifies \"the arrow keys and space to launch\" for a brick game. The submission maps this to two sections: arrow keys for movement and space for launching. The word \"movement\" is not verbatim in the source but is the standard interpretation of arrow-key controls in a brick game; no alternative use of arrow keys is suggested by the source. The word \"control\" is generic wording for the unspecified action of what the arrow keys do, but the source's pairing of arrow keys with a brick game context makes this a reasonable paraphrase rather than an unsupported addition. The listed new terms (Use, control, movement, Press, key) are generic verbs and nouns that do not introduce new entities, properties, or behaviors beyond what the source establishes. No new quantities, functions, or specific mechanics are asserted.",
+    "basis": "convention"
+  },
+  "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes."
+}

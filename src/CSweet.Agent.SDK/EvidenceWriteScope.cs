@@ -26,6 +26,13 @@ public sealed record WorkResourceClaim(string Kind, Guid ResourceId, string Slot
 public sealed record EvidenceWriteScope(IReadOnlyList<string> Targets, IReadOnlyList<Guid> FindingIds)
 {
     public IReadOnlyList<WorkResourceClaim> Claims { get; init; } = [];
+    // Omit extensions on legacy records to preserve accepted proposal and checkpoint digests.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadOnly { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Guid>? SharedFindings { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ResolutionOwnerId { get; init; }
     public const string Prefix = "work.evidence-write-scope.v1 ";
     public string Constraint() => Prefix + JsonSerializer.Serialize(this);
 
@@ -34,12 +41,25 @@ public sealed record EvidenceWriteScope(IReadOnlyList<string> Targets, IReadOnly
         var scoped = constraints?.SingleOrDefault(s => s.StartsWith(Prefix,StringComparison.Ordinal));
         if (scoped == null) return null;
         var value = JsonSerializer.Deserialize<EvidenceWriteScope>(scoped[Prefix.Length..]);
-        if (value is not { Targets: { }, FindingIds: { }, Claims: { } } ||
-            value.Targets.Count + value.Claims.Count == 0 || value.Claims.Any(c => c == null || !c.Valid) ||
-            value.Targets.Any(path => !ValidTarget(path)) || value.FindingIds.Contains(Guid.Empty) ||
-            value.Targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.Targets.Count)
-            throw new ArgumentException("The approved work needs specific, unambiguous resource claims.");
+        if (value == null) throw new ArgumentException("The approved work needs resource claims.");
+        value.Validate();
         return value;
+    }
+
+    internal void Validate()
+    {
+        if (Targets == null || FindingIds == null || Claims == null ||
+            Claims.Any(c => c == null || !c.Valid) ||
+            (ReadOnly ? Targets.Count != 0 || Claims.Any(c => c.Access == ResourceAccess.Write)
+                      : Targets.Count + Claims.Count == 0) ||
+            (SharedFindings == null) != (ResolutionOwnerId == null) ||
+            SharedFindings is { } shared && (ResolutionOwnerId == Guid.Empty ||
+                shared.Count == 0 || shared.Distinct().Count() != shared.Count ||
+                shared.Except(FindingIds).Any()) ||
+            Targets.Any(path => !ValidTarget(path)) || FindingIds.Contains(Guid.Empty) ||
+            FindingIds.Distinct().Count() != FindingIds.Count ||
+            Targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Targets.Count)
+            throw new ArgumentException("The approved work needs specific, unambiguous resource claims.");
     }
 
     public static bool ValidTarget(string path) => !string.IsNullOrWhiteSpace(path) && path.Length <= 180 &&
@@ -61,7 +81,6 @@ public sealed record EvidenceWriteScope(IReadOnlyList<string> Targets, IReadOnly
 
     // Historical unbound paths are conservative within their board. Explicit claims can span boards.
     public bool ConflictsWith(EvidenceWriteScope other, bool sameBoard = true) =>
-        FindingIds.Intersect(other.FindingIds).Any() ||
         Claims.Any(left => other.Claims.Any(left.CompetesWith)) ||
         sameBoard && (Targets.Intersect(other.Paths(), StringComparer.OrdinalIgnoreCase).Any() ||
                       other.Targets.Intersect(Paths(), StringComparer.OrdinalIgnoreCase).Any());

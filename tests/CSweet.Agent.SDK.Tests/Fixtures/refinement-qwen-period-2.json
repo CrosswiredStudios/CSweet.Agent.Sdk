@@ -1,0 +1,73 @@
+{
+  "rationale": "The prior proposal bundled both months into a single unsourced summary, violating the requirement that each distinct month needs an independently reviewed evidence note in its own ticket. Amendment 0 is revised to target May evidence in records/may.md. Amendment 1 is revised to target June evidence in records/june.md. Each amendment references the desk log as the source. The existing investigation G-2 is left untouched. Planned edits are disjoint. No browser interaction is required.",
+  "amendments": [
+    {
+      "index": 0,
+      "title": "May evidence note",
+      "description": "Create an evidence note in records/may.md documenting the 82 loans recorded in the desk log for May, providing grounded support for the newsletter's cited figure.",
+      "acceptanceCriteria": [
+        "records/may.md contains an evidence note citing the desk log",
+        "The note records 82 loans for May",
+        "The note is independently reviewable in its own ticket"
+      ]
+    },
+    {
+      "index": 1,
+      "title": "June evidence note",
+      "description": "Create an evidence note in records/june.md documenting the 97 loans recorded in the desk log for June, providing grounded support for the archive's cited figure.",
+      "acceptanceCriteria": [
+        "records/june.md contains an evidence note citing the desk log",
+        "The note records 97 loans for June",
+        "The note is independently reviewable in its own ticket"
+      ]
+    }
+  ],
+  "increments": [
+    {
+      "kind": "Task",
+      "title": "May evidence note",
+      "description": "Create records/may.md with an evidence note referencing the desk log and recording 82 loans for May to support the newsletter claim.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "records/may.md contains an evidence note citing the desk log",
+        "The note records 82 loans for May",
+        "The note is independently reviewable in its own ticket"
+      ],
+      "plannedEdits": [
+        "records/may.md"
+      ],
+      "verifications": [],
+      "dependsOn": [],
+      "readOnly": false
+    },
+    {
+      "kind": "Task",
+      "title": "June evidence note",
+      "description": "Create records/june.md with an evidence note referencing the desk log and recording 97 loans for June to support the archive claim.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "records/june.md contains an evidence note citing the desk log",
+        "The note records 97 loans for June",
+        "The note is independently reviewable in its own ticket"
+      ],
+      "plannedEdits": [
+        "records/june.md"
+      ],
+      "verifications": [],
+      "dependsOn": [],
+      "readOnly": false
+    }
+  ],
+  "coverage": [
+    {
+      "kind": "next",
+      "indexes": [0],
+      "reason": "Finding 0 (newsletter loan count lacks support for May) is resolved by increment 0 which creates records/may.md with an evidence note citing the desk log and recording 82 loans for May."
+    },
+    {
+      "kind": "next",
+      "indexes": [1],
+      "reason": "Finding 1 (archive loan count lacks support for June) is resolved by increment 1 which creates records/june.md with an evidence note citing the desk log and recording 97 loans for June."
+    }
+  ]
+}

@@ -127,7 +127,8 @@ public sealed class PlatformCapabilityClient
         {
             var page = await ReadWorkOutcomesAsync(new(workstreamId, Cursor: cursor, PageSize: Math.Min(50, maximum - rows.Count)), token);
             first ??= page;
-            if (page.WorkstreamId != workstreamId || page.Basis != first.Basis || page.Total != first.Total ||
+            if (page.WorkstreamId != workstreamId || page.SourceProposalId != first.SourceProposalId ||
+                page.Basis != first.Basis || page.Total != first.Total ||
                 page.Historical || page.Outcomes.Count > maximum - rows.Count ||
                 (page.NextCursor is not null && page.Outcomes.Count == 0) || page.Outcomes.Any(row => !keys.Add(row.Key)))
                 throw new InvalidOperationException("The outcome inventory changed or returned an invalid page. Read from the beginning.");

@@ -1,0 +1,93 @@
+[
+  {
+    "summary": "The submission adds the detail that arrow keys move the paddle \"left and right.\" The source states only \"the arrow keys\" without specifying which keys (left/right vs. up/down) or what they control (paddle movement). While this is a conventional interpretation for a brick-breaker game, the source does not establish that arrow keys control paddle movement specifically, nor that they operate horizontally. The scoring claim (10 points per brick) and the space-to-launch claim are directly supported. The least supported detail is the expansion of \"arrow keys\" into \"Move the paddle left and right\" — the source does not specify the direction or the object being moved.",
+    "diagnostics": [
+      "The submission adds the detail that arrow keys move the paddle \"left and right.\" The source states only \"the arrow keys\" without specifying which keys (left/right vs. up/down) or what they control (paddle movement). While this is a conventional interpretation for a brick-breaker game, the source does not establish that arrow keys control paddle movement specifically, nor that they operate horizontally. The scoring claim (10 points per brick) and the space-to-launch claim are directly supported. The least supported detail is the expansion of \"arrow keys\" into \"Move the paddle left and right\" — the source does not specify the direction or the object being moved.\nRemove unsupported details throughout the submission. Preserve established facts."
+    ],
+    "output": {
+      "artifactId": "14500000-0000-0000-0001-000000000009",
+      "revisionId": "14500000-0000-0000-0001-000000000010",
+      "sha256": "093bff1277f00fa835004062f5ca1524bd0799203e248887c79a870cf4bb244c",
+      "passed": false,
+      "summary": "The submission adds the detail that arrow keys move the paddle \"left and right.\" The source states only \"the arrow keys\" without specifying which keys (left/right vs. up/down) or what they control (paddle movement). While this is a conventional interpretation for a brick-breaker game, the source does not establish that arrow keys control paddle movement specifically, nor that they operate horizontally. The scoring claim (10 points per brick) and the space-to-launch claim are directly supported. The least supported detail is the expansion of \"arrow keys\" into \"Move the paddle left and right\" — the source does not specify the direction or the object being moved.",
+      "criteria": [
+        {
+          "criterion": "Controls guide is missing. Supply independent support.",
+          "satisfied": true,
+          "evidence": "The handbook contains a Controls section with a table listing Arrow keys (move paddle left and right) and Space (launch the ball). The approved source (video-game.vision.v1, revision 14500000-0000-0000-0000-000000000011) requires documenting arrow keys and space to launch. The content matches the approved source exactly."
+        },
+        {
+          "criterion": "Scoring reference is wrong. Supply independent support.",
+          "satisfied": true,
+          "evidence": "The handbook contains a Scoring section stating each brick earns 10 points. The approved source requires correcting the scoring reference to 10 points per brick. The content matches the approved source exactly."
+        }
+      ],
+      "findings": [
+        "The submission adds the detail that arrow keys move the paddle \"left and right.\" The source states only \"the arrow keys\" without specifying which keys (left/right vs. up/down) or what they control (paddle movement). While this is a conventional interpretation for a brick-breaker game, the source does not establish that arrow keys control paddle movement specifically, nor that they operate horizontally. The scoring claim (10 points per brick) and the space-to-launch claim are directly supported. The least supported detail is the expansion of \"arrow keys\" into \"Move the paddle left and right\" — the source does not specify the direction or the object being moved.\nRemove unsupported details throughout the submission. Preserve established facts."
+      ]
+    }
+  },
+  {
+    "summary": "The scoring reference is correct and matches the approved source. However, the controls guide fails because the arrow keys entry is a tautology ('Use arrow keys') that does not describe what the arrow keys do, leaving the guide incomplete and unhelpful for its intended audience.",
+    "diagnostics": [
+      "The Controls table lists 'Arrow keys' with the action 'Use arrow keys,' which is circular and provides no functional description. The approved source requires documenting the arrow keys, meaning their purpose or effect must be stated (e.g., 'Move the paddle left/right'). The current wording does not constitute a usable controls guide."
+    ],
+    "output": {
+      "artifactId": "14500000-0000-0000-0001-000000000009",
+      "revisionId": "14500000-0000-0000-0001-000000000011",
+      "sha256": "1f84dd5f57d4d5ef8353ed01de052cdba488c77f3d7e892c1a1c0296163e8088",
+      "passed": false,
+      "summary": "The scoring reference is correct and matches the approved source. However, the controls guide fails because the arrow keys entry is a tautology ('Use arrow keys') that does not describe what the arrow keys do, leaving the guide incomplete and unhelpful for its intended audience.",
+      "criteria": [
+        {
+          "criterion": "Controls guide is missing. Supply independent support.",
+          "satisfied": false,
+          "evidence": "The handbook contains a Controls section with a table listing arrow keys and Space. However, the arrow keys row reads 'Use arrow keys' in the Action column, which is a tautology that conveys no information about what the arrow keys actually do (e.g., move the paddle). The approved source requires documenting the arrow keys, but the document fails to describe their function. Space to launch is correctly documented."
+        },
+        {
+          "criterion": "Scoring reference is wrong. Supply independent support.",
+          "satisfied": true,
+          "evidence": "The Scoring section states 'Each brick earns **10 points**,' which matches the approved source's requirement to correct the scoring reference to 10 points per brick. This is accurate and complete."
+        }
+      ],
+      "findings": [
+        "The Controls table lists 'Arrow keys' with the action 'Use arrow keys,' which is circular and provides no functional description. The approved source requires documenting the arrow keys, meaning their purpose or effect must be stated (e.g., 'Move the paddle left/right'). The current wording does not constitute a usable controls guide."
+      ]
+    },
+    "priorObjections": [
+      "The submission adds the detail that arrow keys move the paddle \"left and right.\" The source states only \"the arrow keys\" without specifying which keys (left/right vs. up/down) or what they control (paddle movement). While this is a conventional interpretation for a brick-breaker game, the source does not establish that arrow keys control paddle movement specifically, nor that they operate horizontally. The scoring claim (10 points per brick) and the space-to-launch claim are directly supported. The least supported detail is the expansion of \"arrow keys\" into \"Move the paddle left and right\" — the source does not specify the direction or the object being moved.\nRemove unsupported details throughout the submission. Preserve established facts."
+    ]
+  },
+  {
+    "summary": "The scoring reference is correct and matches the approved source. However, the controls guide fails to describe the function of the arrow keys—the Action column simply repeats the key name, providing no usable information. This does not satisfy the requirement to document the arrow keys.",
+    "diagnostics": [
+      "The Controls table lists 'Arrow keys' as the action for the Arrow keys row, which is tautological and fails to document what the arrow keys do. The approved source requires documenting the arrow keys, meaning their function must be described (e.g., moving the paddle). A reader consulting this handbook would not learn how to control the game using arrow keys."
+    ],
+    "output": {
+      "artifactId": "14500000-0000-0000-0001-000000000009",
+      "revisionId": "14500000-0000-0000-0001-000000000012",
+      "sha256": "838f88953865b501c5569c859e44c2bf840ba867b2e54aee2e8860559a698482",
+      "passed": false,
+      "summary": "The scoring reference is correct and matches the approved source. However, the controls guide fails to describe the function of the arrow keys—the Action column simply repeats the key name, providing no usable information. This does not satisfy the requirement to document the arrow keys.",
+      "criteria": [
+        {
+          "criterion": "Controls guide is missing. Supply independent support.",
+          "satisfied": false,
+          "evidence": "The handbook includes a Controls section with a table listing Arrow keys and Space. However, the Arrow keys row has 'Arrow keys' in both the Key and Action columns, providing no description of what the arrow keys do (e.g., move the paddle). The approved source requires documenting the arrow keys, which implies explaining their function. The Action column for Arrow keys is effectively empty/tautological."
+        },
+        {
+          "criterion": "Scoring reference is wrong. Supply independent support.",
+          "satisfied": true,
+          "evidence": "The Scoring section states 'Each brick earns **10 points**.' This matches the approved source requirement of '10 points per brick' exactly."
+        }
+      ],
+      "findings": [
+        "The Controls table lists 'Arrow keys' as the action for the Arrow keys row, which is tautological and fails to document what the arrow keys do. The approved source requires documenting the arrow keys, meaning their function must be described (e.g., moving the paddle). A reader consulting this handbook would not learn how to control the game using arrow keys."
+      ]
+    },
+    "priorObjections": [
+      "The submission adds the detail that arrow keys move the paddle \"left and right.\" The source states only \"the arrow keys\" without specifying which keys (left/right vs. up/down) or what they control (paddle movement). While this is a conventional interpretation for a brick-breaker game, the source does not establish that arrow keys control paddle movement specifically, nor that they operate horizontally. The scoring claim (10 points per brick) and the space-to-launch claim are directly supported. The least supported detail is the expansion of \"arrow keys\" into \"Move the paddle left and right\" — the source does not specify the direction or the object being moved.\nRemove unsupported details throughout the submission. Preserve established facts.",
+      "The Controls table lists 'Arrow keys' with the action 'Use arrow keys,' which is circular and provides no functional description. The approved source requires documenting the arrow keys, meaning their purpose or effect must be stated (e.g., 'Move the paddle left/right'). The current wording does not constitute a usable controls guide."
+    ]
+  }
+]

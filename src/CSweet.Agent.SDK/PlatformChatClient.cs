@@ -159,13 +159,24 @@ public sealed class PlatformChatClient : IChatClient
     {
         var contents = new List<AIContent>();
         ChatFinishReason? finish = null;
+        UsageDetails? usage = null;
         await foreach (var update in GetStreamingResponseAsync(messages, options, cancellationToken))
         {
             contents.AddRange(update.Contents.Where(content => content is not UsageContent));
             finish = update.FinishReason ?? finish;
+            foreach (var chunk in update.Contents.OfType<UsageContent>())
+            {
+                // The broker sends cumulative provider counts and a final receipt with the totals.
+                // Preserve partial counts from earlier chunks without counting the receipt twice.
+                usage = new UsageDetails {
+                    InputTokenCount = chunk.Details.InputTokenCount ?? usage?.InputTokenCount,
+                    OutputTokenCount = chunk.Details.OutputTokenCount ?? usage?.OutputTokenCount,
+                    AdditionalCounts = chunk.Details.AdditionalCounts ?? usage?.AdditionalCounts
+                };
+            }
         }
 
-        return new ChatResponse(new ChatMessage(ChatRole.Assistant, contents)) { FinishReason = finish };
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, contents)) { FinishReason = finish, Usage = usage, ModelId = _selection.Model };
     }
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(

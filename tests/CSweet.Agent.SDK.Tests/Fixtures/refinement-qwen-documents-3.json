@@ -1,0 +1,74 @@
+{
+  "rationale": "The proposed items all describe a merged draft combining both documents, which contradicts the source requirement for two separate, independently reviewable deliverables. The source explicitly states each document must have its own author and review ticket. I am amending all three proposed items to reflect the correct scope: item 0 becomes the controls guide task, item 1 becomes the scoring bug fix, and item 2 (retained) is amended to clarify it is no longer a merged draft. Two increments are created—one per document—each with its own planned edits, acceptance criteria, and evidence requirements. No source code changes are involved.",
+  "amendments": [
+    {
+      "index": 0,
+      "title": "Create standalone controls guide",
+      "description": "Write a new standalone text guide at docs/controls.md documenting arrow key controls and space bar to launch. This is independent of the scoring reference and must be reviewed separately.",
+      "acceptanceCriteria": [
+        "docs/controls.md exists and documents arrow key usage",
+        "docs/controls.md documents space bar to launch",
+        "Document is standalone and does not reference scoring"
+      ]
+    },
+    {
+      "index": 1,
+      "title": "Fix scoring reference to 10 points per brick",
+      "description": "Correct the incorrect scoring reference in docs/score.md so that each brick is worth 10 points. This is a bug fix on its own ticket, independent of the controls guide. Must be independently reviewable from the controls guide.",
+      "acceptanceCriteria": [
+        "docs/score.md states each brick is worth 10 points",
+        "No other scoring values are altered",
+        "Fix is independently reviewable from the controls guide"
+      ]
+    }
+  ],
+  "increments": [
+    {
+      "kind": "Task",
+      "title": "Create standalone controls guide in docs/controls.md",
+      "description": "Author a new standalone text guide at docs/controls.md that documents the arrow keys for movement and the space bar to launch. This is new work with no dependency on the scoring fix. Must be independently reviewable with its own evidence.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "docs/controls.md exists and is a standalone document",
+        "Arrow key controls are documented with clear descriptions",
+        "Space bar launch action is documented",
+        "Document does not contain scoring information",
+        "No source code files are modified"
+      ],
+      "plannedEdits": [
+        "docs/controls.md"
+      ],
+      "verifications": [],
+      "dependsOn": []
+    },
+    {
+      "kind": "Bug",
+      "title": "Correct scoring reference in docs/score.md to 10 points per brick",
+      "description": "Fix the incorrect scoring reference in docs/score.md so that each brick is worth 10 points. This is a bug fix on its own ticket, independent of the controls guide. Must be independently reviewable with its own evidence.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "docs/score.md states each brick is worth 10 points",
+        "The correction is limited to the scoring value and does not alter unrelated content",
+        "Fix is independently reviewable from the controls guide",
+        "No source code files are modified"
+      ],
+      "plannedEdits": [
+        "docs/score.md"
+      ],
+      "verifications": [],
+      "dependsOn": []
+    }
+  ],
+  "coverage": [
+    {
+      "kind": "index",
+      "index": 0,
+      "reason": "Finding 0 (missing controls guide) is addressed by increment 0, which creates docs/controls.md as a standalone document with arrow key and space bar documentation. This is new work assigned to game-engineer with its own acceptance criteria and evidence."
+    },
+    {
+      "kind": "index",
+      "index": 1,
+      "reason": "Finding 1 (scoring bug) is addressed by increment 1, which corrects docs/score.md to state each brick is worth 10 points. This is a bug fix on its own ticket, independent of the controls guide, assigned to game-engineer with its own acceptance criteria and evidence."
+    }
+  ]
+}

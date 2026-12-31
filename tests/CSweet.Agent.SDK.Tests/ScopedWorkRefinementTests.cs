@@ -17,8 +17,10 @@ public sealed class ScopedWorkRefinementTests
         if (condition == "lost-criterion") items[2] = items[2] with { AcceptanceCriteria = ["Weakened check"] };
         Assert.Throws<AgentModelJsonException>(() => ScopedWorkRefinement.Validate(draft with { Items = items }, input));
     }
-    [Fact]
-    public async Task InterruptedPublicationReplaysTheSameAdditiveWorkAndSourceChangesStopTheNextEffect()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedPublicationReplaysTheSameAdditiveWorkAndSourceChangesStopTheNextEffect(bool upgrade)
     {
         var input = Request(); var draft = Draft(); var manager = Guid.NewGuid(); var source = input.Source.RevisionId;
         var created = new Dictionary<string,WorkItem>(); var lost = true;
@@ -55,9 +57,35 @@ public sealed class ScopedWorkRefinementTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => ScopedWorkRefinement.PublishAsync(input,draft with { Rationale = "changed" },
             "approved-proposal",restarted,default,pin));
         Assert.Single(commands);
-        var ids = await ScopedWorkRefinement.PublishAsync(input,draft,"approved-proposal",context,default,pin);
+        var original = Assert.Single(created.Values);
+        var manifest = states[RefinementPublication.Key("approved-proposal")];
+        var inventory = new WorkOutcomePage(input.WorkstreamId,new(1,0,"approved-source"),null,
+            [new("approved","Approved behavior works","outcome",manager,1,null,[],null,0,"Unverified",[],[])],null,[],false,1);
+        var admissions = new HashSet<string>();
+        runtime.RegisterCapability<ReadWorkOutcomesRequest,WorkOutcomePage>(PlatformCapabilities.WorkstreamOutcomesRead,
+            (_,_)=>Task.FromResult(inventory))
+            .RegisterCapability<ReconcileWorkOutcomesRequest,WorkOutcomeReceipt>(PlatformCapabilities.WorkstreamOutcomesReconcile,
+                (r,_)=>{
+                    Assert.True(upgrade);
+                    var proposal = Assert.IsType<WorkProposalReview>(r.Proposal);
+                    Assert.Contains(proposal.Items,i=>i.Key==original.ProposalProvenance!.ProposalItemKey);
+                    WorkProposalAdmission.Validate(proposal,inventory,r.Expected);
+                    admissions.Add(r.IdempotencyKey);
+                    return Task.FromResult(new WorkOutcomeReceipt(input.WorkstreamId,r.Expected,true,[])
+                        { ReviewedProposalDigest=WorkProposalAdmission.Digest(proposal) });
+                });
+        Task<IReadOnlyList<Guid>> Resume(AgentRuntimeContext owner) => upgrade
+            ? ScopedWorkRefinement.PublishMappedAsync(input,draft,"approved-proposal",owner,default,pin,
+                () => Task.FromResult(true),inventory.Basis,
+                [new(AgentOperatingStateKey.Create("result",source),"Approved behavior works",["approved"],
+                    [RefinementPublication.ItemKey("approved-proposal",2)],true)])
+            : ScopedWorkRefinement.PublishAsync(input,draft,"approved-proposal",owner,default,pin);
+        var ids = await Resume(restarted);
         Assert.Equal(3, created.Count); Assert.Equal(3, ids.Distinct().Count());
-        Assert.Equal(ids, await ScopedWorkRefinement.PublishAsync(input,draft,"approved-proposal",restarted,default,pin));
+        Assert.Equal(original.Id,ids[0]);
+        Assert.Equal(ids, await Resume(context));
+        Assert.Same(manifest,states[RefinementPublication.Key("approved-proposal")]);
+        Assert.Equal(upgrade ? 1 : 0,admissions.Count);
         Assert.Equal(3, commands.Count);
         Assert.All(created.Values, item => Assert.True(RefinementPublication.Complete(item, created.Values.ToArray())));
         Assert.Equal(ids[0], created.Values.Single(i => i.Kind == "Story").ParentItemId);

@@ -17,4 +17,6 @@
 <ItemGroup><None Update="realtyleads-manifest.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>  <ItemGroup><Content Include="Fixtures/manager-recovery-stale-denial.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><Content Include="Fixtures/shardfall-zero-capacity.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><Content Include="Fixtures/shardfall-document-review.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="Fixtures/retry-recommendation.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="Fixtures/refinement-*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

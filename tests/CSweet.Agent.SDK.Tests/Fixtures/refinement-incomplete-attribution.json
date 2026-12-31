@@ -1,0 +1,3 @@
+{"reason":"The submission adds several specifics not established by the source:\n\n1. **\"Left Arrow — move the paddle left\" / \"Right Arrow — move the paddle right\"**: The source says \"arrow keys\" without specifying which arrow keys do what. The submission expands the general reference to individual keys with specific directional mappings. The sources could be true (arrow keys are used) while the individual left/right assignments are false (e.g., Up/Down arrows might also be used, or the mapping could differ).\n\n2. **\"to launch the ball and begin play\"**: The source says \"space to launch"
+
+}

@@ -83,6 +83,38 @@ When a personal card is scheduled internally rather than caused by a chat messag
 IDs. If it is caused by chat, provide both the authenticated conversation ID and source message ID;
 never provide only one member of the pair.
 
+### Sharing a local runtime check
+
+An agent can publish the result of a bounded local check through `RuntimeChecks.PublishAsync` in
+`IAgentActivationHandler.OnActivatedAsync`. Declare the specialization in the manifest and request
+operating-state read and write. Run the check without opening customer work or changing the project.
+Publish the full set of current checks together. The SDK supports up to 16 distinct specialization keys
+and a Boolean result for each. Keep diagnostics private.
+
+An authorized teammate can inspect `AgentTeammate.RuntimeObservations` on the current roster.
+The platform checks that the report belongs to the active runtime of the assigned installation, and
+returns only declared specializations. Treat an absent observation as unknown. A positive check only
+describes the tool at the time of the observation. Read the roster again before acting. Preserve any
+hold and verify the real deliverable separately. A new runtime must report its own observation.
+
+Use `AgentTestHost.ActivateAsync` to exercise the activation hook. Change the runtime identifier
+on restart, retain operating state, and check that consumers cannot keep using an old observation.
+
+### Reusing a judgment about unchanged evidence
+
+Use `AgentModelJson.AssessOnceAsync` for a bounded assessment of immutable measurements.
+Bind the scope to the assignment, measurement identity and validator version. Send text messages
+containing the criteria and measured facts. Keep changing drafts out of the input. The SDK also
+binds the assessment to message roles and text, operation, response type and schema.
+
+Each inference reserves an attempt in operating state before dispatch. A disconnect consumes that
+attempt. A validated assessment is reusable even when it reports missing evidence. A repeated
+delivery shares the remaining allowance and cannot reset it. Supply a new measurement when the
+evidence changes. Keep validation deterministic and make normalization safe to apply again.
+
+A retained assessment cannot authorize a retry, replace an independent review or establish that
+the platform accepted a submission. Always verify those facts through the responsible service.
+
 ## Personal-work dispositions
 
 Override `HandlePersonalTodoAsync` and return exactly one `PersonalTodoResult`:

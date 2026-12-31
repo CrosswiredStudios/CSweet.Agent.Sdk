@@ -1,5 +1,10 @@
 # Security Policy
 
+A retry recommendation is scoped advice. It grants no permissions, scope change or new attempt.
+Only use the expected specialist's current response on the original board and attempt. An absent
+recommendation, an unresolved prerequisite or a later retraction must never become a positive
+recommendation through a summary. Keep the current decision owner and authority checks in place.
+
 Ticket collaboration uses existing work, event and communication grants. A suggested teammate, comment, direct message or model assessment never grants access or changes approved scope. A directed wake is a hint. Re-read the authorized ticket and match the requester, comment revision and reply before acting. Keep private conversations out of public ticket evidence.
 
 `git.history.read.v1` requires a current source assignment and the matching inspection

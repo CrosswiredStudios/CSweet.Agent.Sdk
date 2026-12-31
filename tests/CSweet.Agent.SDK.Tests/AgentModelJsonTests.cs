@@ -99,7 +99,46 @@ public sealed class AgentModelJsonTests
         Assert.Equal(123, client.Options[0]!.MaxOutputTokens);
     }
 
-    private sealed class ScriptedClient(params string[] replies) : IChatClient
+    [Fact, Trait("Category","AgentHarness")]
+    public async Task Evidence_assessment_shares_corrections_and_results_across_callbacks()
+    {
+        var states = new Dictionary<string, AgentOperatingStateResponse>();
+        AgentRuntimeContext Restart() => new AgentTestRuntime()
+            .RegisterCapability<AgentOperatingStateReadRequest, AgentOperatingStateReadResponse>(PlatformCapabilities.AgentOperatingStateRead,
+                (r, _) => Task.FromResult(new AgentOperatingStateReadResponse(states.GetValueOrDefault(r.StateKey))))
+            .RegisterCapability<AgentOperatingStateWriteRequest, AgentOperatingStateResponse>(PlatformCapabilities.AgentOperatingStateWrite,
+                (r, _) => {
+                    Assert.Equal(r.ExpectedRevision, states.GetValueOrDefault(r.StateKey)?.Revision);
+                    return Task.FromResult(states[r.StateKey] = new(Guid.NewGuid(),r.StateKey,r.SchemaId,r.SchemaVersion,"Active",
+                        r.SourceRevisions,[],r.DecisionFingerprint,[],Guid.Empty,r.Payload,(r.ExpectedRevision ?? 0)+1,
+                        DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+                }).CreateContext();
+        Task<Verdict> Run(string scope, IChatClient client, string evidence = "reading") =>
+            AgentModelJson.AssessOnceAsync(scope, client, [new(ChatRole.User, evidence)],
+                Request() with { CorrectionLimit = 1 }, Restart(), default);
+        const string answer = """{"decision":"no","reasons":["missing"]}""";
+        var client = new ScriptedClient("invalid", answer);
+        var tasks = await Task.WhenAll(Run("a",client),Run("a",client));
+        Assert.All(tasks, x => Assert.Equal("no",x.Decision));
+        Assert.Equal(2,client.Calls.Count);
+        Assert.Equal("no",(await Run("a",client)).Decision);
+        Assert.Equal(2,client.Calls.Count);
+        await Run("a",client,"new reading");
+        Assert.Equal(3,client.Calls.Count);
+
+        var failures = new ScriptedClient("invalid");
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => Run("b",failures));
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => Run("b",failures));
+        Assert.Equal(2,failures.Calls.Count);
+
+        var lost = new ScriptedClient("disconnect","invalid",answer);
+        await Assert.ThrowsAsync<IOException>(() => Run("c",lost));
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => Run("c",lost));
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => Run("c",lost));
+        Assert.Equal(2,lost.Calls.Count);
+    }
+
+    internal sealed class ScriptedClient(params string[] replies) : IChatClient
     {
         private int _next;
         public ChatFinishReason Finish { get; init; } = ChatFinishReason.Stop;
@@ -110,6 +149,7 @@ public sealed class AgentModelJsonTests
         {
             Calls.Add(messages.ToArray()); Formats.Add(options?.ResponseFormat); Options.Add(options);
             var text = replies[Math.Min(_next++, replies.Length - 1)];
+            if (text == "disconnect") throw new IOException();
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, text)) { FinishReason = Finish });
         }
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>

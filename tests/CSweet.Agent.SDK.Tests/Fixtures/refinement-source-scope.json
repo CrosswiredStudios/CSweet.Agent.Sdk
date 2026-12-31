@@ -1,0 +1,12 @@
+[
+  {
+    "source": "Reconcile two separately authorized periods. Write the 2026-10 reconciliation to ledger/oct.md and the 2026-11 reconciliation to ledger/nov.md. These are the only authorized output files. File each internal reconciliation separately. Compare closing ledger and bank balances in dollars. October closes at 300 and 300. November closes at 425 and 420. Report each difference without adjusting any balance.",
+    "body": "# October 2026 Reconciliation\n\n| Item | Amount |\n|---|---|\n| Closing ledger balance | $300 |\n| Bank balance | $300 |\n| **Difference** | **$0** |\n\nNo balance has been adjusted.",
+    "reply": "{\"reason\":\"The submission only covers October 2026 and omits the November 2026 reconciliation entirely. The sources explicitly require two separate files: ledger/oct.md for October and ledger/nov.md for November. The November reconciliation (closing ledger $425, bank $420, difference $5) is missing. Additionally, the submission presents itself as a single document rather than two separate files as instructed. The October content itself is accurate, but the submission is incomplete relative to the sources.\",\"supported\":false}"
+  },
+  {
+    "source": "Produce two editions with the same title Field Guide. Each has independent approval. English at guide/en.md, French at guide/fr.md. The complete approved text follows. English — Stay on the marked trail. French — Restez sur le sentier balisé.",
+    "body": "# Field Guide\n\nStay on the marked trail.",
+    "reply": "{\n  \"reason\": \"The submission presents itself as a single document with the title 'Field Guide' and the English text. However, the source specifies that two editions must be produced: English at guide/en.md and French at guide/fr.md, each with independent approval. The submission omits the French edition entirely (Restez sur le sentier balisé at guide/fr.md) and does not place the English text at the specified path guide/en.md. The submission makes the general requirement of 'two editions' more specific by presenting only one, which is an unsupported addition (the claim that a single file suffices). The English text itself is a faithful paraphrase of the source. To align with the source, the submission should either include both editions at their specified paths or, if only this file is being submitted, should not imply it is the complete deliverable.\",\n  \"supported\": false\n}"
+  }
+]

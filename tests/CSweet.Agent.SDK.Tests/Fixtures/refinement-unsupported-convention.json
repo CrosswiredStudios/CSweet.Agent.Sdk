@@ -1,0 +1,8 @@
+{
+  "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review.",
+  "body": "# Prism Break — Handbook\n\n## Controls\n\n| Key | Action |\n|-----------|-----------------|\n| Arrow keys | Control the paddle |\n| Space | Launch the ball |\n\n## Scoring\n\nEach brick earns **10 points**.",
+  "reply": {
+    "reason": "The submission is fully supported by the source. The source instructs documenting arrow keys and space to launch, and correcting the scoring reference to 10 points per brick. The submission presents exactly these facts: arrow keys control the paddle, space launches the ball, and each brick earns 10 points. The phrase \"Control the paddle\" for arrow keys is a reasonable paraphrase of the standard breakout/brick-breaker control scheme implied by the source's instruction to document arrow keys alongside the launch key. No unsupported additions detected.",
+    "supported": true
+  }
+}

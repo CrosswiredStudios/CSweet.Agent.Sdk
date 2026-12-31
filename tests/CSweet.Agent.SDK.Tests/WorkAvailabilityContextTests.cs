@@ -50,6 +50,98 @@ public sealed class WorkAvailabilityContextTests
     }
 
     [Fact]
+    public async Task Reviewed_estimate_uses_the_authorized_package_and_rejects_a_changed_revision()
+    {
+        foreach (var name in new[] { "guide","reordered" })
+        {
+            var recorded = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+                AppContext.BaseDirectory,"Fixtures",$"refinement-glimmer-{name}-estimate.json")));
+            Assert.NotEmpty(recorded.GetProperty("blockers").EnumerateArray());
+        }
+        var f = new Fixture();
+        var project = Guid.NewGuid();
+        var packageId = Guid.NewGuid();
+        var member = new ArtifactPackageMemberDigest(Guid.NewGuid(),Guid.NewGuid(),"brief",new string('d',64));
+        var digest = ArtifactPackageDigestCalculator.Calculate(packageId,1,[member]);
+        var group = RefinementPublication.Group(["one"]);
+        var input = JsonSerializer.SerializeToElement(new { f.BoardId, RoleKey="analyst", PlanningRevision=1,
+            PlanningDigest="accepted", RequestFingerprint="request", WorkItems=new[] { new {
+                WorkItemId=f.Proposed, Title="Publish guide", ArtifactPackageDigest=digest,
+                DependencyWorkItemIds=Array.Empty<Guid>(), Constraints=new[] { group } } } });
+        var data = new WorkItemPlanningSpecification(["Publish"],["Review"],[group]) {
+            ArtifactPackageDigest=new(packageId,1,digest,DateTimeOffset.UtcNow,[member]) };
+        f.Current = new(new(f.Board,"Board","",false,false,1,[]) { WorkstreamId=project },[],
+            [new(f.Proposed,Guid.NewGuid(),null,null,"Task","Guide","","Ready","High",null,1,1,null) { Planning=data }]);
+        f.Source = new(member.ArtifactId,"Guide","brief","Accepted",member.AcceptedRevisionId,null,
+            member.AcceptedRevisionId,null,null,[new(member.AcceptedRevisionId,1,null,"Approved bilingual copy",
+                member.Sha256,"Accepted",DateTimeOffset.UtcNow,null,null)]) { WorkstreamId=project };
+        using var client = new Replies();
+        f.Source = f.Source with { AcceptedRevisionId=Guid.NewGuid() };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            WorkPlanningJudgments.EstimateAsync(input,"request",f.Context,client,null,default));
+        Assert.Equal(0,client.Calls);
+        f.Source = f.Source with { AcceptedRevisionId=member.AcceptedRevisionId };
+        await WorkPlanningJudgments.EstimateAsync(input,"request",f.Context,client,null,default);
+        Assert.Contains("Approved bilingual copy",client.LastInput);
+        Assert.DoesNotContain(member.ArtifactId.ToString(),client.LastInput);
+        Assert.Equal(1,client.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Equivalent_assignments_rebuild_the_same_judgment_without_swapping_the_receipts(bool dependent)
+    {
+        async Task<string> Run(bool reverse)
+        {
+            var f = new Fixture();
+            var first = f.Proposed;
+            var second = Guid.NewGuid();
+            var group = RefinementPublication.Group([first.ToString(), second.ToString()]);
+            var work = new[] { "Audit", "Verify" }.Select((title,i) => new {
+                WorkItemId = i == 0 ? first : second, Title=title, ArtifactPackageDigest=Guid.NewGuid().ToString(),
+                AssignmentDecisionFingerprint=Guid.NewGuid().ToString(), DependencyWorkItemIds=dependent && i == 1 ? new[] {first} : [],
+                Constraints = new[] { group, "Preserve the original" }
+            }).ToArray();
+            var input = JsonSerializer.SerializeToElement(new { f.BoardId, RoleKey = "analyst", PlanningRevision = 1,
+                PlanningDigest = "accepted", RequestFingerprint = "request", WorkItems = reverse ? work.Reverse() : work });
+            using var client = new Replies();
+            var result = await WorkPlanningJudgments.EstimateAsync(input,"request",f.Context,client,null,default);
+            var points = result.Artifact!.Payload.GetProperty("Estimates").EnumerateArray()
+                .ToDictionary(e=>e.GetProperty("WorkItemId").GetGuid(),e=>e.GetProperty("EstimatePoints").GetInt32());
+            Assert.Equal(8,points[first]);
+            Assert.Equal(13,points[second]);
+            Assert.Contains("Preserve the original",client.LastInput);
+            Assert.DoesNotContain(first.ToString(),client.LastInput);
+            if (dependent)
+            {
+                var offered = JsonSerializer.Deserialize<JsonElement>(client.LastInput).GetProperty("work");
+                Assert.Equal(0,Assert.Single(offered[1].GetProperty("prerequisiteIndexes").EnumerateArray()).GetInt32());
+                Assert.Empty(offered[0].GetProperty("prerequisiteIndexes").EnumerateArray());
+            }
+            return client.LastInput;
+        }
+        Assert.Equal(await Run(false),await Run(true));
+    }
+
+    [Fact]
+    public async Task Estimate_preserves_references_to_prerequisites_outside_the_current_offer()
+    {
+        var f = new Fixture();
+        var previous = Guid.NewGuid();
+        var group = RefinementPublication.Group([f.Proposed.ToString(),previous.ToString()]);
+        var input = JsonSerializer.SerializeToElement(new { f.BoardId, RoleKey="analyst", PlanningRevision=1,
+            PlanningDigest="accepted", RequestFingerprint="request", WorkItems=new[] {
+                new { WorkItemId=f.Proposed, Title="Verify", DependencyWorkItemIds=new[] { previous },
+                    Constraints=new[] { group } } } });
+        using var client = new Replies();
+        await WorkPlanningJudgments.EstimateAsync(input,"request",f.Context,client,null,default);
+        var offered = Assert.Single(JsonSerializer.Deserialize<JsonElement>(client.LastInput).GetProperty("work").EnumerateArray());
+        Assert.Equal(previous,Assert.Single(offered.GetProperty("DependencyWorkItemIds").EnumerateArray()).GetGuid());
+        Assert.False(offered.TryGetProperty("prerequisiteIndexes",out _));
+    }
+
+    [Fact]
     public async Task Changing_one_candidate_preserves_current_effort_and_does_not_reuse_the_request()
     {
         var f = new Fixture();
@@ -83,6 +175,8 @@ public sealed class WorkAvailabilityContextTests
         public long CalendarRevision { get; set; } = 1;
         public Dictionary<string, AgentOperatingStateResponse> States { get; } = [];
         public AgentRuntimeContext Context { get; }
+        public WorkBoardDetail? Current { get; set; }
+        public ArtifactDocument? Source { get; set; }
 
         public Fixture()
         {
@@ -97,7 +191,8 @@ public sealed class WorkAvailabilityContextTests
             var runtime = new AgentTestRuntime()
                 .RegisterCapability<WorkBoardListRequest, IReadOnlyList<WorkBoardSummary>>(WorkBoardCapabilities.Read,
                     (_, _) => Task.FromResult<IReadOnlyList<WorkBoardSummary>>([BoardSummary(Board), BoardSummary(OtherBoard)]))
-                .RegisterCapability<WorkBoardReference, WorkBoardDetail>(WorkItemCapabilities.Read, (r, _) => Task.FromResult(new WorkBoardDetail(BoardSummary(r.BoardId), [],
+                .RegisterCapability<object,ArtifactDocument>(PlatformCapabilities.ArtifactRead,(_,_)=>Task.FromResult(Source!))
+                .RegisterCapability<WorkBoardReference, WorkBoardDetail>(WorkItemCapabilities.Read, (r, _) => Task.FromResult(Current ?? new WorkBoardDetail(BoardSummary(r.BoardId), [],
                     r.BoardId == Board ? [Work(Proposed, Owner, "Proposed work")] : [Work(OtherBoard, Owner, "Other committed work"), Work(OtherOwner, OtherOwner, "Another person's assignment")])))
                 .RegisterCapability<object, PersonalTodoDirectory>(PersonalTodoCapabilities.Read, (_, _) => Task.FromResult(agenda))
                 .RegisterCapability<CalendarQuery, BusinessCalendarView>(CalendarCapabilities.Read, (r, _) => {

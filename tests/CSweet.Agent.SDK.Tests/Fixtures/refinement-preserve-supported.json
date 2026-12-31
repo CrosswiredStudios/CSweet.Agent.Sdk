@@ -1,0 +1,20 @@
+[
+  {
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "target": "docs/controls.md",
+    "body": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys to move:\n\n- **Left Arrow** — Move left\n- **Right Arrow** — Move right\n- **Up Arrow** — Move up\n- **Down Arrow** — Move down\n\n## Space\n\n- **Space** — Launch",
+    "reply": "{\n  \"checks\": [\n    {\n      \"reason\": \"The source says 'arrow keys' generically. The submission assigns specific directional meanings to each arrow (Left Arrow → Move left, Right Arrow → Move right, Up Arrow → Move up, Down Arrow → Move down). The source does not pair each individual arrow key with a specific direction; it only mentions 'arrow keys' as a group.\",\n      \"basis\": \"behavior\"\n    },\n    {\n      \"reason\": \"The source says 'space to launch.' The submission labels Space with 'Launch,' which is a direct restatement of the source's pairing of space with launching.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The term 'move' is used as the action for arrow keys. The source does not explicitly state that arrow keys are used to 'move'; it only says 'arrow keys' without specifying the action they perform.\",\n      \"basis\": \"behavior\"\n    }\n  ]\n}"
+  },
+  {
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "target": "docs/controls.md",
+    "body": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys to move:\n\n- **Left Arrow** — Move left\n- **Right Arrow** — Move right\n- **Up Arrow** — Move up\n- **Down Arrow** — Move down\n\n## Space\n\n- **Space** — Launch",
+    "reply": "```json\n{\"checks\":[{\"reason\":\"The submission assigns directional movement to each arrow key (Left Arrow → Move left, Right Arrow → Move right, Up Arrow → Move up, Down Arrow → Move up). The source only states the guide is 'for the arrow keys and space to launch' without specifying what each individual arrow key does. The directional mapping is inferred from common convention, not from the source.\",\"basis\":\"behavior\"},{\"reason\":\"The source says 'space to launch,' which directly supports the submission's 'Space — Launch.' This is a straightforward restatement.\",\"basis\":\"stated\"},{\"reason\":\"The source does not specify that arrow keys are used for movement in any direction; it only names them as a topic for the guide. The submission's framing of arrow keys as movement controls (left, right, up, down) adds functional detail absent from the source.\",\"basis\":\"missing\"}]}\n```"
+  },
+  {
+    "source": "Produce two editions with the same title Field Guide. Each has independent approval. French at guide/fr.md, English at guide/en.md. The complete approved text follows. English — Stay on the marked trail. French — Restez sur le sentier balisé.",
+    "target": "guide/fr.md",
+    "body": "# Field Guide\n\nRestez sur le sentier balisé.",
+    "reply": "{\n  \"checks\": [\n    {\n      \"reason\": \"The submission contains only the French edition ('Restez sur le sentier balisé.') under the title 'Field Guide'. The source specifies two editions (French at guide/fr.md, English at guide/en.md), each with independent approval. The English edition ('Stay on the marked trail.') is entirely absent from the submission. However, per instructions, omissions are ignored.\",\n      \"basis\": \"missing\"\n    }\n  ]\n}"
+  }
+]

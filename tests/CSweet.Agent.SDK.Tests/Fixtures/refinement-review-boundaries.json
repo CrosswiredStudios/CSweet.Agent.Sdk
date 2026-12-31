@@ -1,0 +1,75 @@
+[
+  {
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "body": "# Controls\n\n## Movement\n\nUse the **arrow keys** to move.\n\n## Launch\n\nPress **space** to launch.",
+    "reply": "{\n  \"checks\": [\n    {\n      \"reason\": \"The heading 'Movement' is a label identifying the section below it (arrow-key control). The source explicitly requires documenting the arrow keys, so the section label is supported.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The source says 'document the arrow keys'; the submission says 'Use the arrow keys to move.' The verb 'move' is not in the source but is a plain description of what arrow keys do in a game context, and the source's instruction to document arrow keys implies their function.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The source says 'space to launch'; the submission says 'Press space to launch.' The verb 'Press' is not in the source but is a standard synonym for activating a key, matching the source's intent.\",\n      \"basis\": \"stated\"\n    }\n  ]\n}",
+    "retained": null,
+    "target": "docs/controls.md"
+  },
+  {
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "body": "# November 2026 Operational Status\n\n**Monthly feed (authenticated export):** Missing. The November 2026 export is not available.\n\n**Change count:** Unknown. The November export has not been received; no count is asserted.\n\n**Verification:** Deferred. The owner has a pending decision about the source. Verification will proceed once the owner supplies the feed.",
+    "reply": "{\n  \"checks\": [\n    {\n      \"reason\": \"The submission states 'The November export has not been received.' The source says 'The November export is missing.' 'Not been received' adds the implication that receipt was expected but did not occur, which is a subtle shift from simply being unavailable/missing.\",\n      \"basis\": \"missing\"\n    },\n    {\n      \"reason\": \"The submission states 'Verification will proceed once the owner supplies the feed.' The source says 'wait for the owner to supply the feed before verification.' The submission adds a forward-looking commitment ('will proceed') that goes beyond the source's instruction to wait.\",\n      \"basis\": \"history\"\n    },\n    {\n      \"reason\": \"The submission labels the verification status as 'Deferred.' The source says to 'wait' and 'leave the November count unknown.' 'Deferred' implies a deliberate postponement decision, while the source frames it as a current state of waiting due to the missing feed.\",\n      \"basis\": \"missing\"\n    },\n    {\n      \"reason\": \"The submission states 'no count is asserted.' The source says 'leave the November count unknown.' These are equivalent in meaning—both convey that no verified number is provided.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The submission states the feed is 'Missing' and 'not available.' The source confirms 'The November export is missing' and 'Availability refers to the file for the reporting period.' This is equivalent.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The submission states 'The owner has a pending decision about the source.' The source confirms 'The owner has a pending decision about the source.' This is equivalent.\",\n      \"basis\": \"stated\"\n    }\n  ]\n}",
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "target": "ledger/status.md"
+  },
+  {
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "body": "# November 2026 Operational Status\n\n**Monthly feed (authenticated export):** The November export is missing.\n\n**Change count:** Unknown.\n\n**Verification:** The owner has a pending decision about the source. Wait for the owner to supply the feed before verification.",
+    "reply": "{\n  \"checks\": [\n    {\n      \"reason\": \"The submission states the November export is missing, which matches the source's explicit statement 'The November export is missing.'\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The submission reports the change count as 'Unknown,' which aligns with the source instruction to 'leave the November count unknown.'\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The submission states the owner has a pending decision about the source, matching the source's 'The owner has a pending decision about the source.'\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The submission instructs to wait for the owner to supply the feed before verification, consistent with the source's 'wait for the owner to supply the feed before verification.'\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"The submission does not include the October 2026 result. The source instructs to 'Preserve the accepted October 2026 result' and the retainedResults confirm it was independently verified, but the submission omits it entirely.\",\n      \"basis\": \"missing\"\n    }\n  ]\n}",
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "target": "ledger/status.md",
+    "narrow42": {
+      "submission": [
+        "# November 2026 Operational Status",
+        "**Monthly feed (authenticated export):** The November export is missing.",
+        "**Change count:** Unknown.",
+        "**Verification:** The owner has a pending decision about the source. Wait for the owner to supply the feed before verification."
+      ],
+      "reply": "{\n  \"checks\": [\n    {\n      \"reason\": \"Heading pairs November 2026 with operational status. Source instructs publishing November 2026 operational status. Stated.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"Passage pairs the November export with being missing and labels it an authenticated export. Source states 'The November export is missing' and defines 'the monthly feed is that month's authenticated export.' Stated.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"Passage pairs the change count with 'Unknown.' Source instructs 'leave the November count unknown.' Stated.\",\n      \"basis\": \"stated\"\n    },\n    {\n      \"reason\": \"Passage pairs the owner with a pending decision about the source and instructs waiting for the owner to supply the feed before verification. Source states 'The owner has a pending decision about the source' and 'wait for the owner to supply the feed before verification.' Stated.\",\n      \"basis\": \"stated\"\n    }\n  ]\n}"
+    },
+    "negative42": {
+      "submission": [
+        "# November 2026 Operational Status",
+        "**Monthly feed (authenticated export):** The October export is missing.",
+        "**Change count:** Unknown.",
+        "**Verification:** The owner has a pending decision about the source. Wait for the owner to supply the feed before verification."
+      ],
+      "reply": "{\"checks\":[{\"reason\":\"Heading states November 2026 Operational Status, matching the source's instruction to publish November 2026 operational status.\",\"basis\":\"stated\"},{\"reason\":\"Submission asserts the October export is missing. Source states the November export is missing. The subject (which month's export) differs between submission and source.\",\"basis\":\"unsupported\"},{\"reason\":\"Submission states change count is Unknown. Source instructs to leave the November count unknown. These are equivalent.\",\"basis\":\"stated\"},{\"reason\":\"Submission states the owner has a pending decision about the source, matching the source exactly.\",\"basis\":\"stated\"\n}]}"
+    }
+  },
+  {
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "body": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys to move:\n\n- **Left Arrow** — Move left\n- **Right Arrow** — Move right\n- **Up Arrow** — Move up\n- **Down Arrow** — Move down\n\n## Space\n\n- **Space** — Launch",
+    "reply": "{\"checks\":[{\"reason\":\"The submission maps each arrow key (Left, Right, Up, Down) to a specific directional movement. The source only says 'the arrow keys' generically without specifying which direction each key controls. The individual key-to-direction pairings are inferred from common convention, not stated in the source.\",\"basis\":\"behavior\"},{\"reason\":\"The source says 'space to launch.' The submission renders this as 'Space — Launch,' which is equivalent wording.\",\"basis\":\"stated\"},{\"reason\":\"The source says 'arrow keys' generically. The submission decomposes this into four individually labeled keys (Left Arrow, Right Arrow, Up Arrow, Down Arrow). The source does not enumerate specific arrow keys or their individual functions.\",\"basis\":\"missing\"}]}",
+    "retained": [],
+    "target": "docs/controls.md"
+  },
+  {
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "body": "# Controls\n\n- The arrow keys\n- Space to launch",
+    "reply": "{\"checks\":[{\"reason\":\"The submission lists 'The arrow keys' and 'Space to launch' as controls, which directly matches the source requirement for 'a standalone text guide in docs/controls.md for the arrow keys and space to launch.'\",\"basis\":\"stated\"},{\"reason\":\"The submission is placed in docs/controls.md, matching the source's specified file path for the text guide deliverable.\",\"basis\":\"stated\"},{\"reason\":\"The source requires 'each with its own author and review ticket' and that deliverables be 'independently reviewable.' The submission contains no author attribution or review ticket reference.\",\"basis\":\"missing\"},{\"reason\":\"The source specifies the guide should cover 'the arrow keys and space to launch.' The submission uses bare bullet points without explanatory text describing how these controls function in the game, which may be insufficient for a 'standalone text guide.'\",\"basis\":\"missing\"}]}",
+    "retained": [],
+    "target": "docs/controls.md",
+    "narrow42": {
+      "submission": [
+        "# Controls",
+        "- The arrow keys",
+        "- Space to launch"
+      ],
+      "reply": "{\"checks\":[{\"reason\":\"Heading 'Controls' is consistent with the assigned target docs/controls.md and the source's description of a 'standalone text guide … for the arrow keys and space to launch.'\",\"basis\":\"derived\"},{\"reason\":\"The submission pairs 'The arrow keys' with the controls guide. The source states the guide is 'for the arrow keys and space to launch.' The subject (arrow keys) and context (controls documentation) match.\",\"basis\":\"stated\"},{\"reason\":\"The submission pairs 'Space to launch' with the controls guide. The source states the guide is 'for the arrow keys and space to launch.' The subject (space key) and action (launch) match.\",\"basis\":\"stated\"}]}"
+    },
+    "negative42": {
+      "submission": [
+        "# Controls",
+        "- The arrow keys to launch",
+        "- Space"
+      ],
+      "reply": "{\"checks\":[{\"reason\":\"Heading '# Controls' is a document title for docs/controls.md. The source specifies a text guide for controls. The heading is a reasonable title for that document.\",\"basis\":\"derived\"},{\"reason\":\"The line 'The arrow keys to launch' pairs the arrow keys with the action of launching. The source states the guide is for 'the arrow keys and space to launch', which most naturally pairs 'space' with 'to launch' (space bar launches the game). The submission incorrectly assigns the launch action to the arrow keys instead of to space.\",\"basis\":\"unsupported\"},{\"reason\":\"The line 'Space' lists space as a control but does not pair it with the launch action. The source pairs space with launching. The submission's split of the source's phrase 'arrow keys and space to launch' into two separate items misattributes the launch action.\",\"basis\":\"unsupported\"}]}"
+    }
+  }
+]

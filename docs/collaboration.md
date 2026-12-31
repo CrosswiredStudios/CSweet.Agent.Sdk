@@ -1,6 +1,6 @@
 # Agent collaboration
 
-## Ticket discussions in SDK 5.80.0
+## Ticket discussions in SDK 5.84.0
 
 During an assigned sprint task, check `AgentRuntimeContext.Collaboration`. Headquarters supplies a bounded directory for the current shared ticket. It can be absent on older deployments, private boards and assignments without discussion access. Select peers by their responsibilities and evidence. Keep the goal, constraints and question in your own words.
 
@@ -34,6 +34,37 @@ Use `CollaborationActions` with `Platform.Communication` for documentation reque
 clarification, review, and handoff. These are typed artifacts carried by the existing durable
 coordination service, not a new transport or a source of authority. Domain agents still decide
 what is sufficient, which questions matter, and how to staff their work.
+
+## Ask a specialist whether a retry can start
+
+Use a scoped `WorkContributionRequest` when a retry depends on technical judgment. Set
+`Retry` to a `WorkRetryTarget` for the current stage, attempted execution, assignment revision
+and planning revision. Put the proposed action in `ProposedAction`. Keep the question focused
+on missing prerequisites. State the scope and reference the relevant evidence once.
+
+Use `WorkRetryTarget.Key` with a stable digest of the sources, decision, selected peer and current
+observations. Send that key as both the board coordination idempotency key and the request artifact
+key. Reuse it for the proposed stage retry. Redelivering unchanged evidence must reuse the existing
+conversation. A new measurement that could resolve a condition goes back to the specialist before
+the manager reconsiders the retry.
+
+The specialist chooses `proceed`, `conditional` or `wait`. Only an affirmative answer without a
+prerequisite can support a retry. `WorkContributions.ExecuteAsync` retains the proposed action and
+the specialist's outstanding requirement. It treats a purported go-ahead with a prerequisite as
+conditional. A plain-text contribution can still inform a discussion. It cannot supply a retry decision.
+
+Read the current specialist answer with `WorkContributions.ReadAnswerAsync`, match the request to
+the expected target and call `WorkRetryTarget.SupportsRetry`. Recheck the current scope,
+authorizations and evidence before acting. The recommendation cannot grant an approval or add
+another attempt. A human decision to hold always applies.
+
+## Returning document checks
+
+Use `WorkObligation.Matches` to identify exact failed checks with separately tracked evidence.
+Check `WorkObligation.IsCompleteCorrection` against all current matching owners and revisions
+before returning the document. Reconcile an incomplete proposal within the existing correction
+allowance. Keep genuine author defects on the document and keep the separate obligations open.
+A related issue or a similar description alone cannot establish ownership.
 
 ## Retained contributions and requirement decisions
 

@@ -165,6 +165,41 @@ public sealed class DocumentEvidenceTests
     }
 
     [Fact]
+    public void Rework_receives_each_objection_once_without_a_conflicting_positive_assessment()
+    {
+        var rows=JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-conflicting-feedback.json")));
+        var history=rows.EnumerateArray().Select(r => new WorkExecutionOutcomeV1(Guid.NewGuid(),Guid.NewGuid(),
+            WorkExecutionDispositions.Completed,"changes_requested",r.GetProperty("summary").GetString()!,
+            r.GetProperty("output"),[],r.GetProperty("diagnostics").Deserialize<string[]>()!)).ToArray();
+        var target=history[0].Output.GetProperty("artifactId").GetGuid();
+        var repair=JsonSerializer.SerializeToElement(DocumentEvidence.ReviewFeedback(history,target),JsonSerializerOptions.Web);
+        Assert.False(repair.TryGetProperty("summary",out _));
+        var output=repair.GetProperty("output");
+        Assert.False(output.TryGetProperty("criteria",out _));
+        Assert.Equal(history[^1].Output.GetProperty("findings")[0].GetString(),Assert.Single(output.GetProperty("findings").EnumerateArray()).GetString());
+        Assert.Equal(2,repair.GetProperty("priorObjections").GetArrayLength());
+        Assert.True(history[0].Output.GetProperty("criteria")[0].GetProperty("satisfied").GetBoolean());
+    }
+
+    [Fact]
+    public void A_later_objection_does_not_erase_earlier_findings_on_the_same_document()
+    {
+        var rows = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures", "refinement-review-reversal.json"))).GetProperty("feedback");
+        var outcomes = rows.EnumerateArray().Select(r => new WorkExecutionOutcomeV1(Guid.NewGuid(), Guid.NewGuid(),
+            WorkExecutionDispositions.Completed, "changes_requested", r.GetProperty("summary").GetString()!,
+            r.GetProperty("output"), [], r.GetProperty("diagnostics").Deserialize<string[]>()!)).ToArray();
+        var other = outcomes[0] with { Output = JsonSerializer.SerializeToElement(new {
+            artifactId = Guid.NewGuid(), findings = new[] { "Unrelated review" } }) };
+        var feedback = JsonSerializer.SerializeToElement(DocumentEvidence.CurrentFeedback(
+            [other, outcomes[0], outcomes[0], outcomes[1], outcomes[2]]), JsonSerializerOptions.Web);
+        Assert.Equal(outcomes[2].Summary, feedback.GetProperty("summary").GetString());
+        Assert.Equal(outcomes.Take(2).SelectMany(r => r.Output.GetProperty("findings").Deserialize<string[]>()!),
+            feedback.GetProperty("priorObjections").Deserialize<string[]>());
+    }
+
+    [Fact]
     public void RetainsTheActualFailedReviewFindingsInsteadOfTheFullReworkHistory()
     {
         var review = JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,

@@ -14,6 +14,36 @@ public sealed class DocumentDraftException : InvalidOperationException
 /// <summary>Document content follows the assignment. Platform receipt identities are supplied by code.</summary>
 public static class DocumentOutput
 {
+    // An exact file may arrive inside one Markdown transport fence. Never extract
+    // a useful-looking fragment from a mixed or malformed response.
+    internal static string? ExactJsonFile(string reply, string? target = null)
+    {
+        var content = reply.Trim();
+        if (content.StartsWith("```", StringComparison.Ordinal))
+        {
+            var newline = content.IndexOf('\n');
+            if (newline < 0 || content[..newline].TrimEnd().ToLowerInvariant() is not ("```json" or "```") ||
+                !content.EndsWith("\n```",StringComparison.Ordinal) || newline >= content.Length-4) return null;
+            content = content[(newline+1)..^3].Trim();
+        }
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            // Some authors return a file map. Accept only an unambiguous single
+            // path matching the assignment and a complete serialized JSON file.
+            if (target != null && document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.EnumerateObject().ToArray() is [var entry] &&
+                entry.NameEquals(target) && entry.Value.ValueKind == JsonValueKind.String)
+            {
+                var file = entry.Value.GetString()!;
+                using var parsed = JsonDocument.Parse(file);
+                return file;
+            }
+            return content;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public const string Instructions = """
         Deliver only the requested work. Read the description, stage instructions, requirements, constraints,
         acceptance criteria and referenced specifications. Honor explicit layout, language, headings, fields

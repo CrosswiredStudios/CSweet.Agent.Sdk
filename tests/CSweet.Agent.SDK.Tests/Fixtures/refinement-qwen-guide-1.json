@@ -1,0 +1,57 @@
+{
+  "rationale": "The prior proposal (index 2) described publishing a single unsourced summary, which does not satisfy the source requirement for a bilingual Field Guide at guide/both.md with separate English and French editions. Two independent increments are needed—one per language edition—each with its own review ticket as the feedback demands. The open work item G-2 (capture review) is unrelated to this deliverable.",
+  "amendments": [
+    {
+      "index": 2,
+      "title": "Publish bilingual Field Guide at guide/both.md",
+      "description": "Create guide/both.md containing both an English and a French edition of the Field Guide. Each edition must be complete, properly separated, and ready for independent approval review.",
+      "acceptanceCriteria": [
+        "guide/both.md exists and contains a clearly delineated English edition of the Field Guide",
+        "guide/both.md exists and contains a clearly delineated French edition of the Field Guide",
+        "Both editions are sourced and complete"
+      ]
+    }
+  ],
+  "increments": [
+    {
+      "kind": "Task",
+      "title": "Publish English edition of Field Guide",
+      "description": "Create guide/both.md with the English edition of the Field Guide. The file must contain a complete, sourced English section ready for independent review and approval.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "guide/both.md exists and contains a complete English edition of the Field Guide",
+        "English edition is clearly delineated from the French edition",
+        "Content is sourced and ready for approval review"
+      ],
+      "plannedEdits": ["guide/both.md"],
+      "verifications": [],
+      "dependsOn": []
+    },
+    {
+      "kind": "Task",
+      "title": "Publish French edition of Field Guide",
+      "description": "Add the French edition of the Field Guide to guide/both.md. The file must contain a complete, sourced French section ready for independent review and approval.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "guide/both.md contains a complete French edition of the Field Guide",
+        "French edition is clearly delineated from the English edition",
+        "Content is sourced and ready for approval review"
+      ],
+      "plannedEdits": ["guide/both.md"],
+      "verifications": [],
+      "dependsOn": [0]
+    }
+  ],
+  "coverage": [
+    {
+      "kind": "next",
+      "indexes": [0],
+      "reason": "Finding 0 requires the English edition of the Field Guide to be published and approved. Increment 0 creates guide/both.md with the complete English edition, after which a separate review ticket can approve it."
+    },
+    {
+      "kind": "next",
+      "indexes": [1],
+      "reason": "Finding 1 requires the French edition of the Field Guide to be published and approved. Increment 1 adds the French edition to guide/both.md, after which a separate review ticket can approve it."
+    }
+  ]
+}
