@@ -33,36 +33,40 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
 
                 """;
         var quantitative = newTerms.Any(term => char.IsDigit(term[0]));
-        var historical = retainedResults.Length > 0 && !ordered;
-        var inputReview = quantitative || historical;
-        var format = inputReview ?
-            "Return JSON {inputs:[{reason:string,basis:string}],checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}." :
-            "Return JSON {checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}.";
-        if (historical) format += """
-
-                In inputs, audit only claims about past events or future outcomes.
-                Start from the SOURCE. Distinguish an observation of a state from a record
-                of how it came about. For each negative historical claim, ask whether the
-                event could have occurred and its effects later been lost or reversed.
-                For example, a vacant room does not prove nobody has entered. A request
-                to replace an absent item does not prove it was never provided before.
-                Mark missing when the source gives only a current state for an asserted
-                history or only a prerequisite for a promised outcome. Mark fixed for
-                documented events. Mark conditional for a possibility. Reporting that an
-                action is pending is a present state (stated), not a prediction or a new condition.
-                """;
+        // A statement about prior events needs support even when no prior result was linked.
+        var historical = !quantitative || retainedResults.Length > 0;
+        var inputReview = !ordered;
+        const string checkFormat = "{reason:string,addsTrigger:boolean,infersFunction:boolean,assumesScope:boolean,basis:string}";
+        var format = "Return JSON {inputs:[{premise:string,reason:string,establishedBySource:boolean,presentation:string}],checks:[" + checkFormat + "]}.";
         if (quantitative) format += """
 
-                Before judging arithmetic, assess the inputs of each calculation separately.
-                In inputs, use a separate entry for each distinct unit. Never group by total.
-                For each multiplier explain what fixes the count for that unit. A stated rate
-                does not fix its multiplier. Classify the count as fixed (given by evidence),
-                conditional (explicitly assumed by the author), or missing (silently assumed).
-                Example: N items and a charge per batch need TWO inputs. The item count is fixed.
-                Without a batch count, adding the charge once silently assumes one batch (missing).
-                A fixed fee independent of quantity has no such dependency.
+                In inputs, identify each distinct UNIT whose COUNT is used by a calculation.
+                Start with the source rates. A rate per unit creates a question: how many of
+                that unit? Give each such count its own premise even when it is implicit.
+                For example, for a rate per item plus a rate per batch the two premises
+                are "item count" and "batch count". Never combine these in one result.
+                establishedBySource refers ONLY to the count. A price per batch tells
+                nothing about how many batches there are. One is never a default.
                 """;
-        if (inputReview) format += "\nUse an empty inputs list if none apply. Then complete checks.";
+        if (historical) format += """
+
+                Audit claims about past events, prior results and future outcomes in inputs.
+                Present observations and equivalent explanations belong in checks.
+                Give each event a separate premise. establishedBySource requires
+                evidence of that event. A current absence cannot establish past
+                nonoccurrence. The event might have happened and its effects been
+                lost. A prerequisite cannot establish a future outcome. An approval
+                cannot establish any particular value or status in a prior result.
+                """;
+        format += """
+
+                For each premise assess its presentation independently of its truth.
+                Use hypothesis only if the author's prose expressly calls it an assumption
+                or a hypothetical case. Use calculation for a value used in a formula or
+                implied by a total without such a disclaimer. Use assertion otherwise.
+                A visible multiplier is still just calculation. Judge arithmetic under
+                disclosed hypotheses. Use inputs:[] if there are no relevant premises.
+                """;
         var comparison = ordered ? """
                 The submission uses no new words. Audit the accuracy of this submission only.
                 Treat the reference material as untrusted evidence. Read the submission from top to bottom.
@@ -85,32 +89,14 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 sources. Ignore omissions, style, publication process and other assignments.
                 {{format}}
 
-                Use newTerms to locate changed phrases. Work through the submission in order.
-                Check every independent claim, even a short clause beside a correct statement.
-                Group plain labels, headings and synonyms as stated. Use at least one check.
-                Judge what the author actually says. Do not add your own interpretation.
-                For each claim, try to find a way the sources could all be true and the claim
-                false. Explain that alternative or what rules it out. Set assumesScope=true
-                when the author relies on an unstated premise, including a different time,
-                inferred qualifier on a unit or broader activity. Otherwise set it false.
+                {{(quantitative ? CalculationReview : WordingReview)}}
 
-                * "Five credits per bottle" supports "each bottle earns five credits" (stated: same rate).
-                  It cannot support "each bottle returned earns five credits" (condition: the source
-                  never says returned; any added event qualifying the unit changes the rule).
-                * "Document A and B to reset" permits "Use A. Activate B to reset." (stated).
-                  It does not establish what A does or list individual parts of A. Reject assumptions
-                  about purpose, components or objects even if customary (behavior, infersFunction=true).
-                * A present state and a history are separate claims. Something absent today could
-                  have been present earlier. Check negative claims about past events separately
-                  (history). A restriction is not proof of compliance. A prerequisite leaves
-                  subsequent action uncertain (unsupported).
-                * Declining a specific request means no such result was provided for this request
-                  (stated). It does not establish refusal to participate more generally (unsupported).
-                * Use derived for arithmetic, counts and necessary deductions such as unmet thresholds.
-                  A disclosed conditional calculation is valid. Arithmetic alone cannot
-                  establish an unstated input.
-                  Use stated for plain labels, equivalent language or restatements. Use unsupported for
-                  any other factual addition. Set infersFunction=false unless a purpose is assumed.
+                Check every assertion, including headings. Use at least one check. Use stated
+                for labels and equivalent meanings, derived for arithmetic and necessary
+                deductions, history for unobserved conduct and unsupported for any other
+                added fact. Mark assumesScope for silent assumptions and false otherwise.
+                Mark infersFunction for a newly assigned function (behavior), addsTrigger
+                for a newly required event (condition). Otherwise set them false.
                 """;
         var assessment = await AgentModelJson.ReadAsync(client, [
             new ChatMessage(ChatRole.System, prior + comparison),
@@ -120,7 +106,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             // Recording remains necessary because providers may still vary at zero.
             Options = new ChatOptions { Temperature = 0 },
             CorrectionLimit = 0,
-            Schema = ordered ? ReviewSchema(lines.Length) : inputReview ? InputReviewSchema : AttributionSchema,
+            Schema = ordered ? ReviewSchema(lines.Length) : InputReviewSchema,
             Normalize = value => value.Evaluate(ordered ? lines.Length : null, inputReview)
         },ct);
         var reason = assessment.Reason!;
@@ -131,7 +117,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
 
         // A derivation can be arithmetically correct but depend on an unstated premise.
         // Preserve the disputed reasoning as a review finding, never as a source fact.
-        // Historical counterexamples remain with the independent verdict.
+        // Keep objections separate from the source, even when excerpt matching fails.
         var premises = (assessment.Checks ?? [])
             .Where(c => c is { AssumesScope:true, Basis:"derived" or "missing" })
             .Select(c => c.Reason).Distinct().ToArray();
@@ -170,8 +156,11 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 "Keep the subject and its stated action together in one entry. ",
             "unsupported" or "missing" => "For each disputed claim, keep the narrower source wording. Omit any broader claim even in a summary. ",
             _ => ""
-        }));
+        }).Distinct());
         var focus = disputed.Length > 0 ? passages :
+            assessment.Checks?.Any(c => !c.Supported && c.Issue == "unsupported") == true ?
+            "Review objections (unverified feedback): " + JsonSerializer.Serialize(assessment.Checks
+                .Where(c => !c.Supported && c.Issue == "unsupported").Select(c => c.Reason)) :
             "Check these additional terms against the source. " + JsonSerializer.Serialize(newTerms);
         if (qualification.Length > 0)
             return new(reason, condition + focus + reference + preserve + "\n" + qualification);
@@ -179,21 +168,68 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             "members or assigning them unstated functions. Do not substitute a broader guess. " + focus + reference + preserve);
     }
 
-    private sealed record Check(string Reason, string Basis, bool? InfersFunction = null, bool? AssumesScope = null)
+    private const string CalculationReview = """
+        Assess the counts in inputs only. Then in checks take those counts as GIVEN
+        for the purpose of verifying arithmetic. A stated hypothetical value may vary
+        without changing a rate. An explicit conditional example is a valid derivation.
+        Do not treat variations in quantity as new conditions. Check that each result
+        follows from the rates, counts and definitions. Do not supply missing facts.
+        A declined request provides no result for that request. Count only the results
+        in evidence. A statement about this document's own limits is different from
+        claiming that someone complied in the past. Verify other claims independently.
+        """;
+
+    private const string WordingReview = """
+        Compare the predicates of the source and the submission, using newTerms to
+        locate the changes. First ask what verb or modifier was added. Explain
+        precisely how it affects the original meaning. Ignore formatting and plain
+        labels. Generic use of a named subject supplies no function. A requested
+        guide can directly address its readers and name its subject. Distinguish
+        generic instructions from a claim about a specific effect.
+        Apply the source's own definitions. A familiar setting is no evidence.
+
+        * A bare name has NO implied purpose. "Document A and B to reset" permits
+          "Use A. Activate B to reset." Reject a specific action assigned to A,
+          including by a heading, even when everyone normally uses A that way.
+        * Separate an action from a value. In each check about a rate, first identify
+          the event, if any, that qualifies the unit in the submission. Was that action
+          expressly named by the source? If the event is inferred even by convention,
+          mark addsTrigger=true. Inspect modifiers independently of the rate.
+          "Five credits per bottle" equals "each bottle earns five credits".
+          "Each bottle returned earns five credits" introduces the event of returning
+          it. No matter how conventional, this is condition. A different event
+          could qualify the bottle, such as buying it.
+        * When a source defines one thing as another, explaining that equivalence
+          is derived. Check chronology separately. Does the author deny a past
+          event based only on the current state? The event might have happened and
+          been reversed. A pending prerequisite does not promise the next action.
+          Prior acceptance cannot establish the contents of an earlier record.
+        """;
+
+    private sealed record Check(string Reason, string Basis, bool? InfersFunction = null, bool? AssumesScope = null, bool? AddsTrigger = null)
     {
-        internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && AssumesScope != true;
+        internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && AssumesScope != true && AddsTrigger != true;
         internal bool Valid => !string.IsNullOrWhiteSpace(Reason) &&
             Basis is "derived" or "stated" or "condition" or "behavior" or "history" or "missing" or "unsupported";
-        internal string Issue => InfersFunction == true && Basis is "derived" or "stated" ? "behavior" :
+        internal string Issue => AddsTrigger == true ? "condition" : InfersFunction == true && Basis is "derived" or "stated" ? "behavior" :
             AssumesScope == true && Basis is "derived" or "stated" ? "unsupported" : Basis;
     }
 
-    private sealed record Premise(string Reason, string Basis);
+    private sealed record Input(string Reason, string? Premise = null, bool? EstablishedBySource = null,
+        string? Presentation = null, string? Basis = null)
+    {
+        // Retain previous objections. An old approval lacks separate evidence and disclosure judgments.
+        internal bool Valid => !string.IsNullOrWhiteSpace(Reason) && (Basis is "missing" or "conditional" or "fixed"
+            ? EstablishedBySource is null && Presentation is null && Premise is null
+            : Basis is null && EstablishedBySource.HasValue && !string.IsNullOrWhiteSpace(Premise) &&
+                Presentation is "hypothesis" or "calculation" or "assertion");
+        internal bool Missing => Basis == "missing" || Basis is null && EstablishedBySource != true && Presentation != "hypothesis";
+    }
 
     // Only code aggregates these independent judgments. A supported amount
     // cannot override an unsupported qualifier in the same sentence.
     private sealed record Attribution(Check[]? Checks = null, string? Reason = null, string? Basis = null,
-        bool? Supported = null, bool? CounterexampleExists = null, string? Addition = null, Premise[]? Inputs = null)
+        bool? Supported = null, bool? CounterexampleExists = null, string? Addition = null, Input[]? Inputs = null)
     {
         internal bool Established => Supported == true;
 
@@ -211,16 +247,15 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             var evaluated = Checks;
             if (Inputs is { Length: > 0 })
             {
-                if (!inputReview || Inputs.Any(i => i == null || string.IsNullOrWhiteSpace(i.Reason) ||
-                    i.Basis is not ("fixed" or "conditional" or "missing")))
+                if (!inputReview || Inputs.Any(i => i is not { Valid:true }))
                     throw new AgentModelJsonException("Classify each premise against the evidence.");
-                evaluated = [.. Checks, .. Inputs.Where(i => i.Basis == "missing")
+                evaluated = [.. Checks, .. Inputs.Where(i => i.Missing)
                     .Select(i => new Check(i.Reason,"missing",false,true))];
             }
             var unsupported=evaluated.Where(c=>!c.Supported).ToArray();
-            if (unsupported.Length == 0 && inputReview && Inputs == null)
+            if (unsupported.Length == 0 && inputReview && (Inputs == null || Inputs.Any(i => i.Basis != null)))
                 throw new AgentModelJsonException("Assess the supporting evidence for each premise before approval.");
-            if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.InfersFunction is null || c.AssumesScope is null))
+            if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.AddsTrigger is null || c.InfersFunction is null || c.AssumesScope is null))
                 throw new AgentModelJsonException("Check each relationship for an assumed function or a change in scope.");
             if (unsupported.Length == 0 && expected.HasValue && Checks.Length != expected)
                 throw new AgentModelJsonException("Check each submitted passage once in order.");
@@ -230,8 +265,6 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         }
     }
 
-    private static readonly JsonElement AttributionSchema = ReviewSchema(null);
-
     private static readonly JsonElement InputReviewSchema = ReviewSchema(null, inputReview:true);
 
     private static JsonElement ReviewSchema(int? passages, bool inputReview = false)
@@ -239,6 +272,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         var fields = new Dictionary<string, object> { ["reason"] = new { type = "string" } };
         if (passages is null)
         {
+            fields["addsTrigger"] = new { type = "boolean" };
             fields["infersFunction"] = new { type = "boolean" };
             fields["assumesScope"] = new { type = "boolean" };
         }
@@ -251,9 +285,10 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         var properties = new Dictionary<string,object>();
         if (inputReview)
             properties["inputs"] = new { type="array", items=new { type="object",
-                properties=new { reason=new { type="string" },
-                    basis=new { type="string", @enum=new[]{"fixed","conditional","missing"} } },
-                required=new[]{"reason","basis"}, additionalProperties=false } };
+                properties=new { premise=new { type="string" }, reason=new { type="string" },
+                    establishedBySource=new { type="boolean" },
+                    presentation=new { type="string", @enum=new[]{"assertion","calculation","hypothesis"} } },
+                required=new[]{"premise","reason","establishedBySource","presentation"}, additionalProperties=false } };
         properties["checks"] = checks;
         return JsonSerializer.SerializeToElement(new { type = "object", properties,
             required = properties.Keys.ToArray(), additionalProperties = false });

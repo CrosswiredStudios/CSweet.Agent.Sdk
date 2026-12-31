@@ -49,10 +49,10 @@ public static class ArtifactTaskDelivery
             Write only the requested final document for its readers. Start with the smallest complete answer.
             Code handles the filename. For prose use concise Markdown. For approved copy return the
             specified text. For factual references extract short phrases directly from approvedSources.
-            For a sparse reference use separate entries for independent subjects. A bare label
-            is enough when only a name is given. Keep a group under its collective name.
-            Add an action or object only to the entry it explicitly describes. Keep jointly
-            required elements together. Omit directions addressed to the author.
+            For a short reference make one list under one title. Write each subject once.
+            Copy a bare name as its entire entry if no action is supplied. Keep a group
+            under its collective name. Keep each supplied action with its own subject.
+            Keep jointly required elements together. Omit directions addressed to the author.
             Avoid completing phrases from memory. Express a rate using just the amount and unit
             unless its conditions are given. For each requested total, first identify the
             quantities by unit. Show the multiplier for every rate, including a multiplier
@@ -69,13 +69,15 @@ public static class ArtifactTaskDelivery
         {
             guidance += """
 
-                Address the findings and priorObjections together. Draft the disputed passage afresh
-                from approvedSources. Discard the old layout when it invites unsupported detail or
-                repetition. Where the format is open, replace empty sections with plain list entries.
-                Use the source's own phrasing for sparse information. Keep unrelated correct content.
-                The rejected draft and suggested examples cannot establish facts.
+                Reconstruct disputed content from approvedSources, not the rejected draft.
+                Keep unaffected facts and required formatting. Check current findings and
+                priorObjections for every disputed claim, including any newTerms.
+                In prose replace empty sections and repeated titles with a single list.
+                Keep a bare name if that is all the source provides. Never turn a current
+                state into a history. For a calculation disclose any chosen quantity as a
+                written assumption before giving the result, even if present in the formula.
                 """;
-            guidance += "\nCheck newTerms from the rejected draft against the references. Remove any unsupported specifics they introduce.";
+
         }
         var singleJson = EvidenceWriteScope.Read(item.Planning.Constraints)?.Targets is [var file] &&
             file.EndsWith(".json",StringComparison.OrdinalIgnoreCase) ? file : null;

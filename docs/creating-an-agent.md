@@ -18,7 +18,7 @@ work, proposal sessions, findings, accepted sources and review attempts the agen
 same mutation key and content on redelivery. Refresh and reassess when a receipt reports a changed basis.
 Use a separate authorized decision for exceptions or alternative rules. A link never supplies a verdict.
 
-With SDK and Testing 5.84.0 and WorkManagement.Contracts 5.36.0, start from the caller's team and
+With SDK and Testing 5.84.1 and WorkManagement.Contracts 5.36.0, start from the caller's team and
 project. Request `platform.team-roster.read.v2` for discovery. Declare each operation you implement
 under `provides`, with its exact versioned name, description, input and output schemas and replay
 policy. Declare services you need under `requires`. An outbound permission never advertises a skill.
@@ -94,7 +94,7 @@ dotnet new csweet-agent --name ResearchAgent --output ../ResearchAgent `
   --PublisherName "Example" `
   --AgentVersion 0.1.0 `
   --PrimaryCapability research.answer.v1 `
-  --SdkVersion 5.84.0
+  --SdkVersion 5.84.1
 cd ../ResearchAgent
 dotnet test
 ```

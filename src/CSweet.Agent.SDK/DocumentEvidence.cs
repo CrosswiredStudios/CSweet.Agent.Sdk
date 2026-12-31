@@ -68,9 +68,9 @@ public static class DocumentEvidence
             .Select(p=>p!.Criterion).ToArray();
 
     internal const string CorrectionGuidance = """
-        Prior acceptance does not reveal the contents of earlier work. Preserve separate documents
-        by leaving them alone. Unless a combined version is required, cover only the requested new
-        result. Do not supply or require historical values absent from the source.
+        Preserve earlier work by leaving it in place. Unless a combined copy is requested,
+        omit earlier results from the new document. Prior acceptance establishes neither
+        the earlier values nor their availability or verification status.
         Distinguish reports of earlier defects from required outcomes. When a criterion describes a
         previous shortcoming, check that the submission resolves it against the approved source.
         Preserve the approved wording for an underspecified topic. Naming a control or feature

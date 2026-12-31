@@ -414,7 +414,7 @@ public sealed class ArtifactReviewCorrectionTests
     }
 
     private static string Assess(params (string Basis,string Reason)[] checks) =>
-        JsonSerializer.Serialize(new {inputs=Array.Empty<object>(),checks=checks.Select(c=>new {basis=c.Basis,reason=c.Reason,infersFunction=false,assumesScope=false})});
+        JsonSerializer.Serialize(new {inputs=Array.Empty<object>(),checks=checks.Select(c=>new {basis=c.Basis,reason=c.Reason,addsTrigger=false,infersFunction=false,assumesScope=false})});
 
     [Theory]
     [InlineData(0)]
@@ -674,8 +674,11 @@ public sealed class ArtifactReviewCorrectionTests
         var text = row.GetProperty("body").GetString()!;
         var saved = row.GetProperty("reply").GetString()!;
         using var original = new Client((_,_) => saved);
-        var historical = await DocumentAttribution.InspectAsync(original,[approved],["ledger/status.md"],text,retained,default);
-        Assert.Equal(index == 1,historical.Established);
+        if (index == 1)
+            await Assert.ThrowsAsync<AgentModelJsonException>(() => DocumentAttribution.InspectAsync(
+                original,[approved],["ledger/status.md"],text,retained,default));
+        else
+            Assert.False((await DocumentAttribution.InspectAsync(original,[approved],["ledger/status.md"],text,retained,default)).Established);
 
         const string gap = "Current absence cannot establish the earlier receipt history.";
         var answer = System.Text.Json.Nodes.JsonNode.Parse(index == 1 ? saved :
@@ -728,11 +731,10 @@ public sealed class ArtifactReviewCorrectionTests
         var schema = Assert.IsType<ChatResponseFormatJson>(client.Format).Schema!.Value;
         Assert.Equal(new[] {"inputs","checks"},schema.GetProperty("required").Deserialize<string[]>());
         var input=schema.GetProperty("properties").GetProperty("inputs").GetProperty("items");
-        Assert.Equal(new[] {"reason","basis"},input.GetProperty("required").Deserialize<string[]>());
-        Assert.Equal(new[]{"fixed","conditional","missing"},
-            input.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
+        Assert.Equal(new[] {"premise","reason","establishedBySource","presentation"},
+            input.GetProperty("required").Deserialize<string[]>());
         var entry=schema.GetProperty("properties").GetProperty("checks").GetProperty("items");
-        Assert.Equal(new[] {"reason","infersFunction","assumesScope","basis"},entry.GetProperty("required").Deserialize<string[]>());
+        Assert.Equal(new[] {"reason","addsTrigger","infersFunction","assumesScope","basis"},entry.GetProperty("required").Deserialize<string[]>());
         Assert.Equal(new[]{"stated","derived","behavior","condition","history","unsupported"},
             entry.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
     }
@@ -872,6 +874,77 @@ public sealed class ArtifactReviewCorrectionTests
         if (expected) { Assert.Empty(result.Findings); Assert.Contains(observation,result.Summary); }
         else Assert.Equal(observation,Assert.Single(result.Findings));
         Assert.Equal(1,client.Calls);
+    }
+
+    [Theory]
+    [InlineData(0, false, true, "passed")]
+    [InlineData(0, false, false, "changes_requested")]
+    [InlineData(0, true, false, "passed")]
+    [InlineData(1, true, false, "changes_requested")]
+    [InlineData(2, false, false, "changes_requested")]
+    public async Task Review_distinguishes_disclosure_added_events_and_prior_results(
+        int index, bool established, bool disclosed, string expected)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-qwen-47c.json")))[index];
+        var f = SourceFixture(row, null);
+        var original = row.GetProperty("reply").GetString()!;
+        using var saved = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : original);
+        if (index == 1)
+            await Assert.ThrowsAsync<AgentModelJsonException>(() => f.Run(saved));
+        else
+            Assert.Equal("changes_requested",(await f.Run(saved)).OutcomeCode);
+
+        var revised = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+        foreach (var check in revised["checks"]!.AsArray())
+            check!["addsTrigger"] = index == 1;
+        if (index == 0)
+        {
+            revised["inputs"] = JsonSerializer.SerializeToNode(new[] {
+                new {premise="Item count",reason="Quantity supplied.",establishedBySource=true,presentation="assertion"},
+                new {premise="Shipment count",reason="Separate count per shipment.",establishedBySource=established,
+                    presentation=disclosed ? "hypothesis" : "calculation"}
+            });
+        }
+        using var client = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : revised.ToJsonString());
+        var result = await f.Run(client);
+        Assert.Equal(expected,result.OutcomeCode);
+        if (index == 2)
+            Assert.Contains("October", Assert.Single(result.Output.Deserialize<WorkArtifactQualityResult>(Json)!.Findings));
+        Assert.Equal(2, client.Calls);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task A_visible_multiplier_or_a_present_state_cannot_supply_missing_evidence(int index)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-qwen-48.json")))[index];
+        var f = SourceFixture(row, null);
+        var original = row.GetProperty("reply").GetString()!;
+        var answer = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+        if (index == 0)
+        {
+            using var old = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : original);
+            await Assert.ThrowsAsync<AgentModelJsonException>(() => f.Run(old));
+            answer["inputs"] = JsonSerializer.SerializeToNode(new[] {
+                new {premise="Shipment count",reason="The formula uses one shipment without qualification.",
+                    establishedBySource=false,presentation="calculation"}
+            });
+        }
+        else
+        {
+            var receipt = answer["checks"]![1]!;
+            Assert.Equal("stated", receipt["basis"]!.GetValue<string>());
+            receipt["basis"] = "history";
+            receipt["reason"] = "The source does not establish the receipt history.";
+        }
+        using var revised = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : answer.ToJsonString());
+        var review = await f.Run(revised);
+        Assert.Equal("changes_requested",review.OutcomeCode);
+        Assert.Contains(index == 0 ? "multiplier" : "past actions",
+            Assert.Single(review.Output.Deserialize<WorkArtifactQualityResult>(Json)!.Findings));
     }
 
     private static Fixture SourceFixture(JsonElement row, string? target, string body = "body")

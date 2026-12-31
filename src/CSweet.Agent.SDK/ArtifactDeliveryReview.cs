@@ -57,7 +57,8 @@ public static class ArtifactDeliveryReview
         var research = new DocumentResearch(context);
         using var reviewing = new FunctionInvokingChatClient(client) { MaximumIterationsPerRequest = 8 };
         var messages = new List<ChatMessage> {
-            new(ChatRole.System, QualityEvidenceReview.Guidance + DocumentEvidence.CorrectionGuidance + """
+            new(ChatRole.System, (scope != null && approvedSources.Count > 0 ? "" : QualityEvidenceReview.Guidance) +
+                DocumentEvidence.CorrectionGuidance + """
                 Independently QA the exact delivered document against every requirement and acceptance criterion of this assignment.
                 Check the assigned targets and reviewed results first. A shared brief can span several reviews.
                 For separately reviewed outputs, assess each shared criterion against this contribution.
@@ -93,9 +94,10 @@ public static class ArtifactDeliveryReview
                 in supplied order. Do not copy identities or criterion text. Code binds them and computes the verdict.
                 Enforce formatting only when explicitly required by this assignment or its referenced specification.
                 Equivalent wording, language and structure are valid unless the assignment requires a particular form.
-                Compare each proposed blocker with a specific requirement. When a reference names a topic
-                without explaining its function, a concise list is sufficient. Do not require an author to
-                infer behavior. A fuller explanation can be advice only if grounded in supplied facts.
+                For each proposed omission, identify both the required detail and its source.
+                For a reference with sparse evidence, check each topic separately. A name alone
+                covers a topic given only by name. Require its action only where one was specified.
+                Do not turn an optional improvement into a blocking defect.
                 Never invent research, tests or approvals.
                 """ + (inspectSources ? sourceCheck : "") +
                     (scope != null && approvedSources.Count > 0 ? DocumentEvidence.PlanScopeGuidance +
