@@ -37,6 +37,7 @@ public static class ArtifactDeliveryReview
             throw new InvalidOperationException("The delivered document content does not match its revision digest.");
         var approvedSources = await DocumentEvidence.ReadAsync(item.Planning, context, ct);
         var retained = DocumentEvidence.PreservedCriteria(assignment);
+        var (assignedResults, reviewEvidence) = DocumentEvidence.ReviewInputs(assignment);
         // Inspect the candidate beyond topic coverage. This check belongs to the
         // reviewer and must never mutate the approved list or its receipt identities.
         var criteria = item.Planning.AcceptanceCriteria;
@@ -59,13 +60,15 @@ public static class ArtifactDeliveryReview
         var messages = new List<ChatMessage> {
             new(ChatRole.System, QualityEvidenceReview.Guidance + DocumentEvidence.CorrectionGuidance + """
                 Independently QA the exact delivered document against every requirement and acceptance criterion of this assignment.
-                Check the assigned targets and reviewed results first. A shared brief can span several reviews.
+                Start with assignedResults and the assigned targets. A shared brief can span several reviews.
                 For separately reviewed outputs, assess each shared criterion against this contribution.
                 The submission history describes the exact document being reviewed. If this task created it
                 and it has no prior acceptance, publishing this revision cannot replace an accepted revision
                 of this document. A shared title or path does not identify a previous artifact. Require
                 earlier results in the submission only when the assignment calls for a combined document.
-                Verify any required preservation evidence separately.
+                A requirement to leave another artifact unchanged constrains writes. Judge that against
+                the identity and history of the affected document. A copy or an author's assurance cannot
+                establish preservation. Verify any required preservation evidence separately.
                 Keep combined deliverables and dependencies intact. A pass here does not close the whole brief.
                 Confirm it is the requested deliverable for its audience. A plan to produce the document cannot
                 satisfy a request for the document itself. Compare concrete claims in the submission to the
@@ -106,7 +109,7 @@ public static class ArtifactDeliveryReview
                     (scope != null && approvedSources.Count > 0 ? DocumentEvidence.PlanScopeGuidance +
                         DocumentEvidence.ReviewedScopeGuidance(assignment) : "") +
                     (retained.Length == 0 ? "" : "\n" + DocumentEvidence.PreservationGuidance)),
-            new(ChatRole.User, JsonSerializer.Serialize(new { artifactId, revisionId, sha256 = digest,
+            new(ChatRole.User, JsonSerializer.Serialize(new { artifactId, revisionId, sha256 = digest, assignedResults,
                 submissionHistory = new {
                     createdByThisTask = document.OriginWorkItemId == assignment.TaskItemId,
                     hasPriorAcceptance = document.AcceptedRevisionId.HasValue ||
@@ -115,7 +118,7 @@ public static class ArtifactDeliveryReview
                 planning = DocumentEvidence.JudgmentInput(item.Planning,item.Description,approvedSources,retained), revision.Content,
                 independentAssignment = roles.Author.HasValue && roles.Reviewer.HasValue && roles.AuthorInstallation.HasValue &&
                     roles.ReviewerInstallation.HasValue,
-                acceptanceCriteria = criteria, approvedSources, reviewEvidence = assignment.Evidence }, Json))
+                acceptanceCriteria = criteria, approvedSources, reviewEvidence }, Json))
         };
         var judgment = await AgentModelJson.ReadAsync(reviewing, messages,
             new AgentModelJsonRequest<ReviewJudgment>("exact artifact revision review") {

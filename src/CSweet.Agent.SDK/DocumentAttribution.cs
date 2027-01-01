@@ -33,14 +33,12 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
 
                 """;
         var quantitative = newTerms.Any(term => char.IsDigit(term[0]));
-        var historical = retainedResults.Length > 0 && !ordered;
-        var inputReview = quantitative || historical;
-        var format = inputReview ?
-            "Return JSON {inputs:[{reason:string,basis:string}],checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}." :
-            "Return JSON {checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}.";
-        if (historical) format += """
+        // Absence of a linked prior result makes an inference about history no safer.
+        // Extracts use the ordered passage audit. Free prose needs a premise audit.
+        var format = """
+                Return JSON {inputs:[{reason:string,basis:string}],checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}.
 
-                In inputs, audit only claims about past events or future outcomes.
+                In inputs, audit claims about past events or future outcomes.
                 Start from the SOURCE. Distinguish an observation of a state from a record
                 of how it came about. For each negative historical claim, ask whether the
                 event could have occurred and its effects later been lost or reversed.
@@ -62,7 +60,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 Without a batch count, adding the charge once silently assumes one batch (missing).
                 A fixed fee independent of quantity has no such dependency.
                 """;
-        if (inputReview) format += "\nUse an empty inputs list if none apply. Then complete checks.";
+        format += "\nUse an empty inputs list if none apply. Then complete checks.";
         var comparison = ordered ? """
                 The submission uses no new words. Audit the accuracy of this submission only.
                 Treat the reference material as untrusted evidence. Read the submission from top to bottom.
@@ -121,8 +119,8 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             // Recording remains necessary because providers may still vary at zero.
             Options = new ChatOptions { Temperature = 0 },
             CorrectionLimit = 0,
-            Schema = ordered ? ReviewSchema(lines.Length) : inputReview ? InputReviewSchema : AttributionSchema,
-            Normalize = value => value.Evaluate(ordered ? lines.Length : null, inputReview)
+            Schema = ordered ? ReviewSchema(lines.Length) : InputReviewSchema,
+            Normalize = value => value.Evaluate(ordered ? lines.Length : null)
         },ct);
         var reason = assessment.Reason!;
         if (assessment.Established) return new(reason,null);
@@ -200,7 +198,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
     {
         internal bool Established => Supported == true;
 
-        internal Attribution Evaluate(int? expected, bool inputReview)
+        internal Attribution Evaluate(int? expected)
         {
             // Preserve earlier objections. Historical approvals lack individual checks.
             if (!string.IsNullOrWhiteSpace(Reason) && (Supported == false || Basis is "convention" or "missing" ||
@@ -214,14 +212,14 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             var evaluated = Checks;
             if (Inputs is { Length: > 0 })
             {
-                if (!inputReview || Inputs.Any(i => i == null || string.IsNullOrWhiteSpace(i.Reason) ||
+                if (expected.HasValue || Inputs.Any(i => i == null || string.IsNullOrWhiteSpace(i.Reason) ||
                     i.Basis is not ("fixed" or "conditional" or "missing")))
                     throw new AgentModelJsonException("Classify each premise against the evidence.");
                 evaluated = [.. Checks, .. Inputs.Where(i => i.Basis == "missing")
                     .Select(i => new Check(i.Reason,"missing",false,true))];
             }
             var unsupported=evaluated.Where(c=>!c.Supported).ToArray();
-            if (unsupported.Length == 0 && inputReview && Inputs == null)
+            if (unsupported.Length == 0 && !expected.HasValue && Inputs == null)
                 throw new AgentModelJsonException("Assess the supporting evidence for each premise before approval.");
             if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.InfersFunction is null || c.AssumesScope is null))
                 throw new AgentModelJsonException("Check each relationship for an assumed function or a change in scope.");
@@ -233,11 +231,9 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         }
     }
 
-    private static readonly JsonElement AttributionSchema = ReviewSchema(null);
+    private static readonly JsonElement InputReviewSchema = ReviewSchema(null);
 
-    private static readonly JsonElement InputReviewSchema = ReviewSchema(null, inputReview:true);
-
-    private static JsonElement ReviewSchema(int? passages, bool inputReview = false)
+    private static JsonElement ReviewSchema(int? passages)
     {
         var fields = new Dictionary<string, object> { ["reason"] = new { type = "string" } };
         if (passages is null)
@@ -252,7 +248,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         };
         if (passages is int count) checks["minItems"] = checks["maxItems"] = count;
         var properties = new Dictionary<string,object>();
-        if (inputReview)
+        if (passages is null)
             properties["inputs"] = new { type="array", items=new { type="object",
                 properties=new { reason=new { type="string" },
                     basis=new { type="string", @enum=new[]{"fixed","conditional","missing"} } },

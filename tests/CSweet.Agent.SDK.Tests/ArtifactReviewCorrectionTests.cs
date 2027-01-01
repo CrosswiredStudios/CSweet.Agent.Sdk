@@ -919,6 +919,41 @@ public sealed class ArtifactReviewCorrectionTests
         Assert.Equal(1,client.Calls);
     }
 
+    [Fact, Trait("Category","AgentHarness")]
+    public async Task Unlinked_result_has_a_review_boundary_and_requires_support_for_promises()
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-unlinked-history.json")));
+        var fixture = SourceFixture(row, "ledger/status.md");
+        var scope = row.GetProperty("scope").GetString()!;
+        fixture.Evidence = [DocumentEvidence.ReviewedResult(scope, true, true)];
+        using var client = new Client((call,messages) =>
+        {
+            if (call != 1) return Assess(("unsupported","A prerequisite cannot guarantee later action."));
+            var input = JsonSerializer.Deserialize<JsonElement>(messages.Last().Text);
+            var result = Assert.Single(input.GetProperty("assignedResults").EnumerateArray());
+            Assert.Equal(scope,result.GetProperty("statement").GetString());
+            Assert.True(result.GetProperty("separateReview").GetBoolean());
+            Assert.True(result.GetProperty("decisionReservedAtReview").GetBoolean());
+            Assert.Empty(input.GetProperty("reviewEvidence").EnumerateArray());
+            return row.GetProperty("reply").GetString()!;
+        });
+        Assert.Equal("changes_requested",(await fixture.Run(client)).OutcomeCode);
+        Assert.Equal(2,client.Calls);
+    }
+
+    [Fact]
+    public async Task An_absent_history_link_cannot_waive_the_premise_audit()
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-unlinked-history.json")));
+        var fixture = SourceFixture(row, "ledger/status.md");
+        using var client = new Client((call,_) => call == 1 ? Encode(fixture.Report(true)) :
+            row.GetProperty("attribution").GetString()!);
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => fixture.Run(client));
+        Assert.Equal(2,client.Calls);
+    }
+
     private static Fixture SourceFixture(JsonElement row, string? target, string body = "body")
     {
         var f = new Fixture(row.GetProperty(body).GetString());
@@ -944,6 +979,7 @@ public sealed class ArtifactReviewCorrectionTests
         internal Guid SourceId = Guid.NewGuid();
         internal ArtifactDocument? Source;
         internal Guid? PriorAcceptance;
+        internal WorkExecutionEvidence[] Evidence = [];
         private readonly AgentTestRuntime runtime;
         internal Fixture(string? body=null) {
             if (body != null) Content = body;
@@ -968,7 +1004,7 @@ public sealed class ArtifactReviewCorrectionTests
             var assignment=JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with {Scope=WorkExecutionScopes.Task,SprintId=Guid.NewGuid(),SprintExecutionId=Guid.NewGuid(),PolicyRevisionId=Guid.NewGuid(),
                 ItemId=Item.Id,BoardId=Guid.NewGuid(),StageExecutionId=Guid.NewGuid(),AttemptId=Guid.NewGuid(),StageKey="quality",
                 Item=JsonSerializer.SerializeToElement(new {deliverySpecificationJson=JsonSerializer.Serialize(new WorkItemDeliverySpecification(Guid.Empty,[],[],[]) {DeliveryKind="Artifact"},Json)}),
-                Input=JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Guid.NewGuid(),Guid.NewGuid(),1,Item.Planning),Json),PriorOutcomes=[authored],Evidence=[]};
+                Input=JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Guid.NewGuid(),Guid.NewGuid(),1,Item.Planning),Json),PriorOutcomes=[authored],Evidence=Evidence};
             return (await ArtifactDeliveryReview.ExecuteAsync(assignment,context,client,default)).Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
         }
     }
