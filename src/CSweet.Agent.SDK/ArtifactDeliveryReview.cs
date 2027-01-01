@@ -61,6 +61,11 @@ public static class ArtifactDeliveryReview
                 Independently QA the exact delivered document against every requirement and acceptance criterion of this assignment.
                 Check the assigned targets and reviewed results first. A shared brief can span several reviews.
                 For separately reviewed outputs, assess each shared criterion against this contribution.
+                The submission history describes the exact document being reviewed. If this task created it
+                and it has no prior acceptance, publishing this revision cannot replace an accepted revision
+                of this document. A shared title or path does not identify a previous artifact. Require
+                earlier results in the submission only when the assignment calls for a combined document.
+                Verify any required preservation evidence separately.
                 Keep combined deliverables and dependencies intact. A pass here does not close the whole brief.
                 Confirm it is the requested deliverable for its audience. A plan to produce the document cannot
                 satisfy a request for the document itself. Compare concrete claims in the submission to the
@@ -101,7 +106,12 @@ public static class ArtifactDeliveryReview
                     (scope != null && approvedSources.Count > 0 ? DocumentEvidence.PlanScopeGuidance +
                         DocumentEvidence.ReviewedScopeGuidance(assignment) : "") +
                     (retained.Length == 0 ? "" : "\n" + DocumentEvidence.PreservationGuidance)),
-            new(ChatRole.User, JsonSerializer.Serialize(new { artifactId, revisionId, sha256 = digest, item.Description,
+            new(ChatRole.User, JsonSerializer.Serialize(new { artifactId, revisionId, sha256 = digest,
+                submissionHistory = new {
+                    createdByThisTask = document.OriginWorkItemId == assignment.TaskItemId,
+                    hasPriorAcceptance = document.AcceptedRevisionId.HasValue ||
+                        document.Revisions.Any(r => r.Status == "Accepted")
+                }, item.Description,
                 planning = DocumentEvidence.JudgmentInput(item.Planning,item.Description,approvedSources,retained), revision.Content,
                 independentAssignment = roles.Author.HasValue && roles.Reviewer.HasValue && roles.AuthorInstallation.HasValue &&
                     roles.ReviewerInstallation.HasValue,

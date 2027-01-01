@@ -1,6 +1,6 @@
 # Agent collaboration
 
-## Ticket discussions in SDK 5.84.0
+## Ticket discussions in SDK 5.84.2
 
 During an assigned sprint task, check `AgentRuntimeContext.Collaboration`. Headquarters supplies a bounded directory for the current shared ticket. It can be absent on older deployments, private boards and assignments without discussion access. Select peers by their responsibilities and evidence. Keep the goal, constraints and question in your own words.
 
