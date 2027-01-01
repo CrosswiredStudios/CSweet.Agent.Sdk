@@ -72,16 +72,18 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 - future: What subsequent actions does the author assert will occur? Could every source statement stay true if those actions never happen? Requiring permission before entry does not promise entry after permission.
                 For each, use absent when no such assertion is made (a present status, a request, possibility or instruction does not assert an event). Use established only if source evidence rules out alternatives. Use unsupported if even one event is uncertain. A prediction can be unsupported even if made contingent on another event.
                 {{format}}
-                Then complete checks for each independent factual claim in order. Return JSON {past:{reason,basis},future:{reason,basis},{{inputs}}checks:[{reason,infersFunction,assumesScope,basis}]}.
+                Then complete checks for each independent factual claim in order. Return JSON {past:{reason,basis},future:{reason,basis},{{inputs}}checks:[{reason,infersFunction,scope,basis}]}.
 
                 Use newTerms to locate changed phrases. Work through the submission in order.
                 Check every independent claim, even a short clause beside a correct statement.
                 Group plain labels, headings and synonyms as stated. Use at least one check.
                 Judge what the author actually says. Do not add your own interpretation.
                 For each claim, try to find a way the sources could all be true and the claim
-                false. Explain that alternative or what rules it out. Set assumesScope=true
-                when the author relies on an unstated premise, including a different time,
-                inferred qualifier on a unit or broader activity. Otherwise set it false.
+                false. Explain that alternative or what rules it out. For scope, compare the subject, unit, time and applicability of the rule in the
+                source with those in the submission. Choose same, changedSubject, changedUnit,
+                changedTime or changedApplicability. Compute under the same rule when testing
+                arithmetic. A chosen quantity does not change the rule. The inputs assessment
+                determines whether that quantity was justified. Use same when no rule has changed.
 
                 * "Five credits per bottle" supports "each bottle earns five credits" (stated: same rate).
                   It cannot support "each bottle returned earns five credits" (addedTrigger: the source
@@ -172,14 +174,21 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             "members or assigning them unstated functions. Do not substitute a broader guess. " + focus + reference + preserve);
     }
 
-    private sealed record Check(string Reason, string Basis, bool? InfersFunction = null, bool? AssumesScope = null)
+    private static readonly string[] RuleScopes = ["same","changedSubject","changedUnit","changedTime","changedApplicability"];
+
+    // Retain the old veto when reading a prior objection. New judgments
+    // distinguish changing a rule from applying it to a chosen quantity.
+    private sealed record Check(string Reason, string Basis, bool? InfersFunction = null, bool? AssumesScope = null,
+        string? Scope = null)
     {
-        internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && AssumesScope != true;
+        private bool Changed => AssumesScope == true || Scope is not (null or "same");
+        internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && !Changed;
         internal bool Valid => !string.IsNullOrWhiteSpace(Reason) &&
+            (Scope == null || RuleScopes.Contains(Scope)) &&
             Basis is "derived" or "stated" or "addedTrigger" or "condition" or "behavior" or "history" or "missing" or "unsupported";
         // Retained objections used "condition". Both spellings require the same repair.
         internal string Issue => InfersFunction == true && Basis is "derived" or "stated" ? "behavior" :
-            AssumesScope == true && Basis is "derived" or "stated" ? "unsupported" :
+            Changed && Basis is "derived" or "stated" ? "unsupported" :
             Basis == "addedTrigger" ? "condition" : Basis;
     }
 
@@ -230,7 +239,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 throw new AgentModelJsonException("Assess claims about earlier events and subsequent actions separately.");
             if (unsupported.Length == 0 && quantitative && Inputs == null)
                 throw new AgentModelJsonException("Assess the supporting evidence for each premise before approval.");
-            if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.InfersFunction is null || c.AssumesScope is null))
+            if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.InfersFunction is null || c.Scope is null))
                 throw new AgentModelJsonException("Check each relationship for an assumed function or a change in scope.");
             if (unsupported.Length == 0 && expected.HasValue && Checks.Length != expected)
                 throw new AgentModelJsonException("Check each submitted passage once in order.");
@@ -249,7 +258,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         if (passages is null)
         {
             fields["infersFunction"] = new { type = "boolean" };
-            fields["assumesScope"] = new { type = "boolean" };
+            fields["scope"] = new { type = "string", @enum = RuleScopes };
         }
         fields["basis"] = new { type = "string", @enum = new[] { "stated", "derived", "behavior", "addedTrigger", "history", "unsupported" } };
         var checks = new Dictionary<string, object> {

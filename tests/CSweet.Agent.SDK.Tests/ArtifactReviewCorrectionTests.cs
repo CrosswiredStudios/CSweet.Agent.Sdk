@@ -417,7 +417,7 @@ public sealed class ArtifactReviewCorrectionTests
         JsonSerializer.Serialize(new {inputs=Array.Empty<object>(),
             past=new {reason="No additional event history.",basis="absent"},
             future=new {reason="No additional prediction.",basis="absent"},
-            checks=checks.Select(c=>new {basis=c.Basis,reason=c.Reason,infersFunction=false,assumesScope=false})});
+            checks=checks.Select(c=>new {basis=c.Basis,reason=c.Reason,infersFunction=false,scope="same"})});
 
     [Theory]
     [InlineData(0)]
@@ -698,6 +698,34 @@ public sealed class ArtifactReviewCorrectionTests
         Assert.Equal(1,client.Calls);
     }
 
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(0, "same", "passed")]
+    [InlineData(1, "same", "passed")]
+    [InlineData(0, "changedUnit", "changes_requested")]
+    [InlineData(1, "changedApplicability", "changes_requested")]
+    public async Task A_conditional_quantity_does_not_decide_whether_the_rule_changed(int index, string scope, string expected)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-disputed-quantity.json")))[index];
+        var fixture = SourceFixture(row,null);
+        var saved = row.GetProperty("reply").GetString()!;
+        using var previous = new Client((call,_)=>call==1 ? Encode(fixture.Report(true)) : saved);
+        Assert.Equal("changes_requested",(await fixture.Run(previous)).OutcomeCode);
+        var answer = System.Text.Json.Nodes.JsonNode.Parse(saved)!;
+        foreach (var check in answer["checks"]!.AsArray())
+        {
+            check!["scope"] = check["assumesScope"]!.GetValue<bool>() ? scope : "same";
+            check.AsObject().Remove("assumesScope");
+        }
+        using var current = new Client((call,_)=>call==1 ? Encode(fixture.Report(true)) : answer.ToJsonString());
+        Assert.Equal(expected,(await fixture.Run(current)).OutcomeCode);
+        Assert.Equal(2,current.Calls);
+        var fields=Assert.IsType<ChatResponseFormatJson>(current.Format).Schema!.Value.GetProperty("properties");
+        var properties=fields.GetProperty("checks").GetProperty("items").GetProperty("properties");
+        Assert.False(properties.TryGetProperty("assumesScope",out _));
+        Assert.Contains(scope,properties.GetProperty("scope").GetProperty("enum").Deserialize<string[]>()!);
+    }
+
     [Theory]
     [InlineData("condition", "changes_requested")]
     [InlineData("addedTrigger", "changes_requested")]
@@ -710,6 +738,7 @@ public sealed class ArtifactReviewCorrectionTests
         var reply = System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("reply").GetString()!)!;
         var issue = Assert.Single(reply["checks"]!.AsArray(), c => c!["basis"]!.GetValue<string>() == "condition");
         issue!["basis"] = classification;
+        foreach (var check in reply["checks"]!.AsArray()) check!["scope"]="same";
         reply["past"] = JsonSerializer.SerializeToNode(new {reason="Source records the refusal.",basis="established"});
         reply["future"] = JsonSerializer.SerializeToNode(new {reason="No future action promised.",basis="absent"});
         using var client = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : reply.ToJsonString());
@@ -792,7 +821,7 @@ public sealed class ArtifactReviewCorrectionTests
         Assert.Equal(new[]{"absent","established","unsupported"},
             input.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
         var entry=schema.GetProperty("properties").GetProperty("checks").GetProperty("items");
-        Assert.Equal(new[] {"reason","infersFunction","assumesScope","basis"},entry.GetProperty("required").Deserialize<string[]>());
+        Assert.Equal(new[] {"reason","infersFunction","scope","basis"},entry.GetProperty("required").Deserialize<string[]>());
         Assert.Equal(new[]{"stated","derived","behavior","addedTrigger","history","unsupported"},
             entry.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
     }
@@ -1011,6 +1040,7 @@ public sealed class ArtifactReviewCorrectionTests
         var fixture = SourceFixture(row, "ledger/status.md");
         var reply = System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("conditionalApproval").GetString()!)!;
         reply.AsObject().Remove("inputs");
+        foreach (var check in reply["checks"]!.AsArray()) check!["scope"]="same";
         reply["past"] = JsonSerializer.SerializeToNode(new {reason="Checked the event record.",basis=past});
         reply["future"] = JsonSerializer.SerializeToNode(new {reason="Checked the prerequisite.",basis=future});
         using var client = new Client((call,_) => call == 1 ? Encode(fixture.Report(true)) : reply.ToJsonString());
