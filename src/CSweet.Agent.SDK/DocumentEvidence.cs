@@ -35,10 +35,20 @@ public static class DocumentEvidence
             JsonSerializer.Serialize(new { statement, decisionReservedAtReview, separateReview }), "application/json");
     }
 
+    internal static (JsonElement[] AssignedResults, WorkExecutionEvidence[] Evidence) ReviewInputs(
+        WorkExecutionAssignment assignment)
+    {
+        var evidence = assignment.Evidence ?? [];
+        return (evidence.Where(e => e.Kind == ReviewedKind)
+                .Select(e => JsonSerializer.Deserialize<JsonElement>(e.Value)).ToArray(),
+            evidence.Where(e => e.Kind != ReviewedKind).ToArray());
+    }
+
     internal static string ReviewedScopeGuidance(WorkExecutionAssignment assignment) =>
         assignment.Evidence?.Any(e => e.Kind == ReviewedKind) == true ? """
 
-        Each reviewed-result.v1 describes an assigned result. Compare it to the approved source,
+        Each reviewed-result.v1 (reviewBoundary.results in review) describes one assigned result.
+        Compare it to the approved source,
         including limits on what the reader can conclude. Preserve material qualifications even
         when the ticket checklist omits them. A decision reserved at review belongs to its owner.
         Explain a dependency when it limits this result. When separateReview is true, evaluate

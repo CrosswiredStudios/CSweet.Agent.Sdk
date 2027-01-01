@@ -414,7 +414,10 @@ public sealed class ArtifactReviewCorrectionTests
     }
 
     private static string Assess(params (string Basis,string Reason)[] checks) =>
-        JsonSerializer.Serialize(new {inputs=Array.Empty<object>(),checks=checks.Select(c=>new {basis=c.Basis,reason=c.Reason,infersFunction=false,assumesScope=false})});
+        JsonSerializer.Serialize(new {inputs=Array.Empty<object>(),
+            past=new {reason="No additional event history.",basis="absent"},
+            future=new {reason="No additional prediction.",basis="absent"},
+            checks=checks.Select(c=>new {basis=c.Basis,reason=c.Reason,infersFunction=false,scope="same"})});
 
     [Theory]
     [InlineData(0)]
@@ -674,19 +677,53 @@ public sealed class ArtifactReviewCorrectionTests
         var text = row.GetProperty("body").GetString()!;
         var saved = row.GetProperty("reply").GetString()!;
         using var original = new Client((_,_) => saved);
-        var historical = await DocumentAttribution.InspectAsync(original,[approved],["ledger/status.md"],text,retained,default);
-        Assert.Equal(index == 1,historical.Established);
+        if (index == 1)
+            await Assert.ThrowsAsync<AgentModelJsonException>(() =>
+                DocumentAttribution.InspectAsync(original,[approved],["ledger/status.md"],text,retained,default));
+        else
+            Assert.False((await DocumentAttribution.InspectAsync(original,[approved],["ledger/status.md"],text,retained,default)).Established);
 
         const string gap = "Current absence cannot establish the earlier receipt history.";
         var answer = System.Text.Json.Nodes.JsonNode.Parse(index == 1 ? saved :
             Assess(("stated","Verification depends on pending input.")))!;
         if (index == 1)
-            answer["inputs"] = JsonSerializer.SerializeToNode(new[] { new {reason=gap,basis="missing"} });
+        {
+            answer["past"] = JsonSerializer.SerializeToNode(new {reason=gap,basis="unsupported"});
+            answer["future"] = JsonSerializer.SerializeToNode(new {reason="No promise.",basis="absent"});
+        }
         using var client = new Client((_,_) => answer.ToJsonString());
         var result = await DocumentAttribution.InspectAsync(client,[approved],["ledger/status.md"],text,retained,default);
         Assert.Equal(index == 0,result.Established);
         if (index == 1) Assert.Contains(gap,result.Repair);
         Assert.Equal(1,client.Calls);
+    }
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(0, "same", "passed")]
+    [InlineData(1, "same", "passed")]
+    [InlineData(0, "changedUnit", "changes_requested")]
+    [InlineData(1, "changedApplicability", "changes_requested")]
+    public async Task A_conditional_quantity_does_not_decide_whether_the_rule_changed(int index, string scope, string expected)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-disputed-quantity.json")))[index];
+        var fixture = SourceFixture(row,null);
+        var saved = row.GetProperty("reply").GetString()!;
+        using var previous = new Client((call,_)=>call==1 ? Encode(fixture.Report(true)) : saved);
+        Assert.Equal("changes_requested",(await fixture.Run(previous)).OutcomeCode);
+        var answer = System.Text.Json.Nodes.JsonNode.Parse(saved)!;
+        foreach (var check in answer["checks"]!.AsArray())
+        {
+            check!["scope"] = check["assumesScope"]!.GetValue<bool>() ? scope : "same";
+            check.AsObject().Remove("assumesScope");
+        }
+        using var current = new Client((call,_)=>call==1 ? Encode(fixture.Report(true)) : answer.ToJsonString());
+        Assert.Equal(expected,(await fixture.Run(current)).OutcomeCode);
+        Assert.Equal(2,current.Calls);
+        var fields=Assert.IsType<ChatResponseFormatJson>(current.Format).Schema!.Value.GetProperty("properties");
+        var properties=fields.GetProperty("checks").GetProperty("items").GetProperty("properties");
+        Assert.False(properties.TryGetProperty("assumesScope",out _));
+        Assert.Contains(scope,properties.GetProperty("scope").GetProperty("enum").Deserialize<string[]>()!);
     }
 
     [Theory]
@@ -701,6 +738,9 @@ public sealed class ArtifactReviewCorrectionTests
         var reply = System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("reply").GetString()!)!;
         var issue = Assert.Single(reply["checks"]!.AsArray(), c => c!["basis"]!.GetValue<string>() == "condition");
         issue!["basis"] = classification;
+        foreach (var check in reply["checks"]!.AsArray()) check!["scope"]="same";
+        reply["past"] = JsonSerializer.SerializeToNode(new {reason="Source records the refusal.",basis="established"});
+        reply["future"] = JsonSerializer.SerializeToNode(new {reason="No future action promised.",basis="absent"});
         using var client = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : reply.ToJsonString());
         var review = await f.Run(client);
         Assert.Equal(outcome,review.OutcomeCode);
@@ -723,9 +763,9 @@ public sealed class ArtifactReviewCorrectionTests
         using var client = new Client((call,messages) =>
         {
             if (call != 1) return Assess(("stated","The source says the file is missing."));
-            var history = JsonSerializer.Deserialize<JsonElement>(messages.Last().Text).GetProperty("submissionHistory");
+            var history = JsonSerializer.Deserialize<JsonElement>(messages.Last().Text).GetProperty("reviewBoundary");
             Assert.True(history.GetProperty("createdByThisTask").GetBoolean());
-            Assert.Equal(prior, history.GetProperty("hasPriorAcceptance").GetBoolean());
+            Assert.Equal(prior, history.GetProperty("targetHasAcceptedRevision").GetBoolean());
             // The new observation never automatically overrides a reviewer's objection.
             return row.GetProperty("reply").GetString()!;
         });
@@ -771,13 +811,17 @@ public sealed class ArtifactReviewCorrectionTests
         Assert.Equal(2,client.Calls);
         Assert.Equal(0f, client.Temperature);
         var schema = Assert.IsType<ChatResponseFormatJson>(client.Format).Schema!.Value;
-        Assert.Equal(new[] {"inputs","checks"},schema.GetProperty("required").Deserialize<string[]>());
-        var input=schema.GetProperty("properties").GetProperty("inputs").GetProperty("items");
-        Assert.Equal(new[] {"reason","basis"},input.GetProperty("required").Deserialize<string[]>());
+        Assert.Equal(new[] {"past","future","inputs","checks"},schema.GetProperty("required").Deserialize<string[]>());
+        var calculation=schema.GetProperty("properties").GetProperty("inputs").GetProperty("items");
+        Assert.Equal(new[] {"reason","basis"},calculation.GetProperty("required").Deserialize<string[]>());
         Assert.Equal(new[]{"fixed","conditional","missing"},
+            calculation.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
+        var input=schema.GetProperty("properties").GetProperty("past");
+        Assert.Equal(new[] {"reason","basis"},input.GetProperty("required").Deserialize<string[]>());
+        Assert.Equal(new[]{"absent","established","unsupported"},
             input.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
         var entry=schema.GetProperty("properties").GetProperty("checks").GetProperty("items");
-        Assert.Equal(new[] {"reason","infersFunction","assumesScope","basis"},entry.GetProperty("required").Deserialize<string[]>());
+        Assert.Equal(new[] {"reason","infersFunction","scope","basis"},entry.GetProperty("required").Deserialize<string[]>());
         Assert.Equal(new[]{"stated","derived","behavior","addedTrigger","history","unsupported"},
             entry.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
     }
@@ -919,6 +963,91 @@ public sealed class ArtifactReviewCorrectionTests
         Assert.Equal(1,client.Calls);
     }
 
+    [Fact, Trait("Category","AgentHarness")]
+    public async Task Unlinked_result_has_a_review_boundary_and_requires_support_for_promises()
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-unlinked-history.json")));
+        var fixture = SourceFixture(row, "ledger/status.md");
+        var scope = row.GetProperty("scope").GetString()!;
+        fixture.Evidence = [DocumentEvidence.ReviewedResult(scope, true, true)];
+        using var client = new Client((call,messages) =>
+        {
+            if (call != 1) return Assess(("unsupported","A prerequisite cannot guarantee later action."));
+            var input = JsonSerializer.Deserialize<JsonElement>(messages.Last().Text);
+            var result = Assert.Single(input.GetProperty("reviewBoundary").GetProperty("results").EnumerateArray());
+            Assert.Equal(scope,result.GetProperty("statement").GetString());
+            Assert.True(result.GetProperty("separateReview").GetBoolean());
+            Assert.True(result.GetProperty("decisionReservedAtReview").GetBoolean());
+            Assert.Empty(input.GetProperty("reviewEvidence").EnumerateArray());
+            return row.GetProperty("reply").GetString()!;
+        });
+        Assert.Equal("changes_requested",(await fixture.Run(client)).OutcomeCode);
+        Assert.Equal(2,client.Calls);
+    }
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Separate_review_keeps_every_criterion_once_and_preserves_distinct_instructions(bool duplicate)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-unlinked-history.json")));
+        var f = SourceFixture(row,"ledger/status.md","corrected");
+        var source = row.GetProperty("source").GetString()!;
+        var description = duplicate ? source : "Keep a note for the operator.";
+        f.Item = f.Item with { Description=description, Planning=f.Item.Planning! with {
+            Requirements=[source],AcceptanceCriteria=[source,"Include the source decision."] } };
+        f.Evidence = [DocumentEvidence.ReviewedResult(row.GetProperty("scope").GetString()!,true,true)];
+        using var client = new Client((call,messages) => {
+            if (call != 1) return Assess(("stated","Feed unavailable."));
+            var request=JsonSerializer.Deserialize<JsonElement>(messages.Last().Text);
+            Assert.False(request.GetProperty("planning").TryGetProperty("acceptanceCriteria",out _));
+            Assert.Equal(new[] {source,"Include the source decision."},request.GetProperty("acceptanceCriteria").Deserialize<string[]>());
+            Assert.Equal(!duplicate,request.TryGetProperty("description",out var unique));
+            if (!duplicate) Assert.Equal(description,unique.GetString());
+            Assert.False(request.GetProperty("reviewBoundary").GetProperty("targetHasAcceptedRevision").GetBoolean());
+            var reply=System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("secondReview").GetString()!)!;
+            reply["criteria"]!.AsArray().Add(JsonSerializer.SerializeToNode(new {satisfied=true,evidence="Decision noted."}));
+            return reply.ToJsonString();
+        });
+        // Scope never authorizes code to override a negative independent judgment.
+        Assert.Equal("changes_requested",(await f.Run(client)).OutcomeCode);
+    }
+
+    [Theory]
+    [InlineData("attribution")]
+    [InlineData("conditionalApproval")]
+    public async Task An_absent_history_link_cannot_waive_the_premise_audit(string response)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-unlinked-history.json")));
+        var fixture = SourceFixture(row, "ledger/status.md");
+        using var client = new Client((call,_) => call == 1 ? Encode(fixture.Report(true)) :
+            row.GetProperty(response).GetString()!);
+        await Assert.ThrowsAsync<AgentModelJsonException>(() => fixture.Run(client));
+        Assert.Equal(2,client.Calls);
+    }
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData("unsupported","absent","changes_requested")]
+    [InlineData("absent","unsupported","changes_requested")]
+    [InlineData("established","absent","passed")]
+    public async Task An_event_finding_overrides_a_general_claim_check(string past, string future, string expected)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-unlinked-history.json")));
+        var fixture = SourceFixture(row, "ledger/status.md");
+        var reply = System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("conditionalApproval").GetString()!)!;
+        reply.AsObject().Remove("inputs");
+        foreach (var check in reply["checks"]!.AsArray()) check!["scope"]="same";
+        reply["past"] = JsonSerializer.SerializeToNode(new {reason="Checked the event record.",basis=past});
+        reply["future"] = JsonSerializer.SerializeToNode(new {reason="Checked the prerequisite.",basis=future});
+        using var client = new Client((call,_) => call == 1 ? Encode(fixture.Report(true)) : reply.ToJsonString());
+        Assert.Equal(expected,(await fixture.Run(client)).OutcomeCode);
+        Assert.Equal(2,client.Calls);
+    }
+
     private static Fixture SourceFixture(JsonElement row, string? target, string body = "body")
     {
         var f = new Fixture(row.GetProperty(body).GetString());
@@ -944,6 +1073,7 @@ public sealed class ArtifactReviewCorrectionTests
         internal Guid SourceId = Guid.NewGuid();
         internal ArtifactDocument? Source;
         internal Guid? PriorAcceptance;
+        internal WorkExecutionEvidence[] Evidence = [];
         private readonly AgentTestRuntime runtime;
         internal Fixture(string? body=null) {
             if (body != null) Content = body;
@@ -968,7 +1098,7 @@ public sealed class ArtifactReviewCorrectionTests
             var assignment=JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with {Scope=WorkExecutionScopes.Task,SprintId=Guid.NewGuid(),SprintExecutionId=Guid.NewGuid(),PolicyRevisionId=Guid.NewGuid(),
                 ItemId=Item.Id,BoardId=Guid.NewGuid(),StageExecutionId=Guid.NewGuid(),AttemptId=Guid.NewGuid(),StageKey="quality",
                 Item=JsonSerializer.SerializeToElement(new {deliverySpecificationJson=JsonSerializer.Serialize(new WorkItemDeliverySpecification(Guid.Empty,[],[],[]) {DeliveryKind="Artifact"},Json)}),
-                Input=JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Guid.NewGuid(),Guid.NewGuid(),1,Item.Planning),Json),PriorOutcomes=[authored],Evidence=[]};
+                Input=JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Guid.NewGuid(),Guid.NewGuid(),1,Item.Planning),Json),PriorOutcomes=[authored],Evidence=Evidence};
             return (await ArtifactDeliveryReview.ExecuteAsync(assignment,context,client,default)).Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
         }
     }

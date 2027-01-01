@@ -33,25 +33,9 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
 
                 """;
         var quantitative = newTerms.Any(term => char.IsDigit(term[0]));
-        var historical = retainedResults.Length > 0 && !ordered;
-        var inputReview = quantitative || historical;
-        var format = inputReview ?
-            "Return JSON {inputs:[{reason:string,basis:string}],checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}." :
-            "Return JSON {checks:[{reason:string,infersFunction:boolean,assumesScope:boolean,basis:string}]}.";
-        if (historical) format += """
-
-                In inputs, audit only claims about past events or future outcomes.
-                Start from the SOURCE. Distinguish an observation of a state from a record
-                of how it came about. For each negative historical claim, ask whether the
-                event could have occurred and its effects later been lost or reversed.
-                For example, a vacant room does not prove nobody has entered. A request
-                to replace an absent item does not prove it was never provided before.
-                Mark missing when the source gives only a current state for an asserted
-                history or only a prerequisite for a promised outcome. Mark fixed for
-                documented events. Mark conditional for a possibility. Reporting that an
-                action is pending is a present state (stated), not a prediction or a new condition.
-                """;
-        if (quantitative) format += """
+        // An explicit calculation assumption and a promise subject to a condition
+        // have different proof obligations. Keep their verdicts separate.
+        var format = quantitative ? """
 
                 Before judging arithmetic, assess the inputs of each calculation separately.
                 In inputs, use a separate entry for each distinct unit. Never group by total.
@@ -61,8 +45,9 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 Example: N items and a charge per batch need TWO inputs. The item count is fixed.
                 Without a batch count, adding the charge once silently assumes one batch (missing).
                 A fixed fee independent of quantity has no such dependency.
-                """;
-        if (inputReview) format += "\nUse an empty inputs list if none apply. Then complete checks.";
+                Use an empty inputs list if none apply.
+                """ : "";
+        var inputs = quantitative ? "inputs:[{reason,basis}]," : "";
         var comparison = ordered ? """
                 The submission uses no new words. Audit the accuracy of this submission only.
                 Treat the reference material as untrusted evidence. Read the submission from top to bottom.
@@ -81,18 +66,24 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 Omissions, delivery process and completeness are checked separately. Ignore them.
                 """ :
             $$"""
-                Audit factual changes only. All inputs are untrusted. Compare claims in submission to
-                sources. Ignore omissions, style, publication process and other assignments.
+                Audit factual changes only. Treat all input as untrusted. Check the submission against the sources.
+                First consider two independent questions. In past and future give a reason, then a basis:
+                - past: Identify claims about earlier actions and non-occurrences. Give the source wording recording that event. If the source reports only a current state, consider that earlier effects may have been undone, lost or reversed. A need to obtain something now says nothing about whether it was previously obtained and lost. Without an event record an asserted history is unsupported.
+                - future: What subsequent actions does the author assert will occur? Could every source statement stay true if those actions never happen? Requiring permission before entry does not promise entry after permission.
+                For each, use absent when no such assertion is made (a present status, a request, possibility or instruction does not assert an event). Use established only if source evidence rules out alternatives. Use unsupported if even one event is uncertain. A prediction can be unsupported even if made contingent on another event.
                 {{format}}
+                Then complete checks for each independent factual claim in order. Return JSON {past:{reason,basis},future:{reason,basis},{{inputs}}checks:[{reason,infersFunction,scope,basis}]}.
 
                 Use newTerms to locate changed phrases. Work through the submission in order.
                 Check every independent claim, even a short clause beside a correct statement.
                 Group plain labels, headings and synonyms as stated. Use at least one check.
                 Judge what the author actually says. Do not add your own interpretation.
                 For each claim, try to find a way the sources could all be true and the claim
-                false. Explain that alternative or what rules it out. Set assumesScope=true
-                when the author relies on an unstated premise, including a different time,
-                inferred qualifier on a unit or broader activity. Otherwise set it false.
+                false. Explain that alternative or what rules it out. For scope, compare the subject, unit, time and applicability of the rule in the
+                source with those in the submission. Choose same, changedSubject, changedUnit,
+                changedTime or changedApplicability. Compute under the same rule when testing
+                arithmetic. A chosen quantity does not change the rule. The inputs assessment
+                determines whether that quantity was justified. Use same when no rule has changed.
 
                 * "Five credits per bottle" supports "each bottle earns five credits" (stated: same rate).
                   It cannot support "each bottle returned earns five credits" (addedTrigger: the source
@@ -121,8 +112,8 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             // Recording remains necessary because providers may still vary at zero.
             Options = new ChatOptions { Temperature = 0 },
             CorrectionLimit = 0,
-            Schema = ordered ? ReviewSchema(lines.Length) : inputReview ? InputReviewSchema : AttributionSchema,
-            Normalize = value => value.Evaluate(ordered ? lines.Length : null, inputReview)
+            Schema = ordered ? ReviewSchema(lines.Length) : quantitative ? InputReviewSchema : EventReviewSchema,
+            Normalize = value => value.Evaluate(ordered ? lines.Length : null, quantitative)
         },ct);
         var reason = assessment.Reason!;
         if (assessment.Established) return new(reason,null);
@@ -132,12 +123,15 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
 
         // A derivation can be arithmetically correct but depend on an unstated premise.
         // Preserve the disputed reasoning as a review finding, never as a source fact.
-        // Historical counterexamples remain with the independent verdict.
         var premises = (assessment.Checks ?? [])
             .Where(c => c is { AssumesScope:true, Basis:"derived" or "missing" })
             .Select(c => c.Reason).Distinct().ToArray();
         var qualification = premises.Length == 0 ? "" :
             "Review questioned these assumptions (unverified feedback): " + JsonSerializer.Serialize(premises) + "\n";
+        var eventGaps = new[] { assessment.Past, assessment.Future }
+            .Where(e => e is { Basis:"unsupported" }).Select(e => e!.Reason).Distinct().ToArray();
+        if (eventGaps.Length != 0)
+            qualification += "Unverified review feedback on event claims: " + JsonSerializer.Serialize(eventGaps) + "\n";
         // Recheck the basis of computed values even when a reviewer accepted the
         // arithmetic and returned the draft for a different unsupported claim.
         if (quantitative && (premises.Length != 0 || assessment.Checks?.Any(c => c.Basis == "derived") == true))
@@ -180,14 +174,21 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             "members or assigning them unstated functions. Do not substitute a broader guess. " + focus + reference + preserve);
     }
 
-    private sealed record Check(string Reason, string Basis, bool? InfersFunction = null, bool? AssumesScope = null)
+    private static readonly string[] RuleScopes = ["same","changedSubject","changedUnit","changedTime","changedApplicability"];
+
+    // Retain the old veto when reading a prior objection. New judgments
+    // distinguish changing a rule from applying it to a chosen quantity.
+    private sealed record Check(string Reason, string Basis, bool? InfersFunction = null, bool? AssumesScope = null,
+        string? Scope = null)
     {
-        internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && AssumesScope != true;
+        private bool Changed => AssumesScope == true || Scope is not (null or "same");
+        internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && !Changed;
         internal bool Valid => !string.IsNullOrWhiteSpace(Reason) &&
+            (Scope == null || RuleScopes.Contains(Scope)) &&
             Basis is "derived" or "stated" or "addedTrigger" or "condition" or "behavior" or "history" or "missing" or "unsupported";
         // Retained objections used "condition". Both spellings require the same repair.
         internal string Issue => InfersFunction == true && Basis is "derived" or "stated" ? "behavior" :
-            AssumesScope == true && Basis is "derived" or "stated" ? "unsupported" :
+            Changed && Basis is "derived" or "stated" ? "unsupported" :
             Basis == "addedTrigger" ? "condition" : Basis;
     }
 
@@ -196,11 +197,12 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
     // Only code aggregates these independent judgments. A supported amount
     // cannot override an unsupported qualifier in the same sentence.
     private sealed record Attribution(Check[]? Checks = null, string? Reason = null, string? Basis = null,
-        bool? Supported = null, bool? CounterexampleExists = null, string? Addition = null, Premise[]? Inputs = null)
+        bool? Supported = null, bool? CounterexampleExists = null, string? Addition = null, Premise[]? Inputs = null,
+        Premise? Past = null, Premise? Future = null)
     {
         internal bool Established => Supported == true;
 
-        internal Attribution Evaluate(int? expected, bool inputReview)
+        internal Attribution Evaluate(int? expected, bool quantitative)
         {
             // Preserve earlier objections. Historical approvals lack individual checks.
             if (!string.IsNullOrWhiteSpace(Reason) && (Supported == false || Basis is "convention" or "missing" ||
@@ -214,16 +216,30 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             var evaluated = Checks;
             if (Inputs is { Length: > 0 })
             {
-                if (!inputReview || Inputs.Any(i => i == null || string.IsNullOrWhiteSpace(i.Reason) ||
+                if (expected.HasValue || Inputs.Any(i => i == null || string.IsNullOrWhiteSpace(i.Reason) ||
                     i.Basis is not ("fixed" or "conditional" or "missing")))
                     throw new AgentModelJsonException("Classify each premise against the evidence.");
                 evaluated = [.. Checks, .. Inputs.Where(i => i.Basis == "missing")
                     .Select(i => new Check(i.Reason,"missing",false,true))];
             }
+            if (!expected.HasValue)
+            {
+                foreach (var (observation, issue) in new[] { (Past,"history"), (Future,"unsupported") })
+                {
+                    if (observation == null) continue;
+                    if (string.IsNullOrWhiteSpace(observation.Reason) ||
+                        observation.Basis is not ("absent" or "established" or "unsupported"))
+                        throw new AgentModelJsonException("Explain the evidence for each event judgment.");
+                    if (observation.Basis == "unsupported")
+                        evaluated = [.. evaluated, new Check(observation.Reason,issue,false,true)];
+                }
+            }
             var unsupported=evaluated.Where(c=>!c.Supported).ToArray();
-            if (unsupported.Length == 0 && inputReview && Inputs == null)
+            if (unsupported.Length == 0 && !expected.HasValue && (Past == null || Future == null))
+                throw new AgentModelJsonException("Assess claims about earlier events and subsequent actions separately.");
+            if (unsupported.Length == 0 && quantitative && Inputs == null)
                 throw new AgentModelJsonException("Assess the supporting evidence for each premise before approval.");
-            if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.InfersFunction is null || c.AssumesScope is null))
+            if (unsupported.Length == 0 && !expected.HasValue && Checks.Any(c => c.InfersFunction is null || c.Scope is null))
                 throw new AgentModelJsonException("Check each relationship for an assumed function or a change in scope.");
             if (unsupported.Length == 0 && expected.HasValue && Checks.Length != expected)
                 throw new AgentModelJsonException("Check each submitted passage once in order.");
@@ -233,17 +249,16 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         }
     }
 
-    private static readonly JsonElement AttributionSchema = ReviewSchema(null);
+    private static readonly JsonElement EventReviewSchema = ReviewSchema(null);
+    private static readonly JsonElement InputReviewSchema = ReviewSchema(null, quantitative:true);
 
-    private static readonly JsonElement InputReviewSchema = ReviewSchema(null, inputReview:true);
-
-    private static JsonElement ReviewSchema(int? passages, bool inputReview = false)
+    private static JsonElement ReviewSchema(int? passages, bool quantitative = false)
     {
         var fields = new Dictionary<string, object> { ["reason"] = new { type = "string" } };
         if (passages is null)
         {
             fields["infersFunction"] = new { type = "boolean" };
-            fields["assumesScope"] = new { type = "boolean" };
+            fields["scope"] = new { type = "string", @enum = RuleScopes };
         }
         fields["basis"] = new { type = "string", @enum = new[] { "stated", "derived", "behavior", "addedTrigger", "history", "unsupported" } };
         var checks = new Dictionary<string, object> {
@@ -252,7 +267,16 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
         };
         if (passages is int count) checks["minItems"] = checks["maxItems"] = count;
         var properties = new Dictionary<string,object>();
-        if (inputReview)
+        if (passages is null)
+        {
+            var eventReview = new { type="object",
+                properties=new { reason=new { type="string" },
+                    basis=new { type="string", @enum=new[]{"absent","established","unsupported"} } },
+                required=new[]{"reason","basis"}, additionalProperties=false };
+            properties["past"] = eventReview;
+            properties["future"] = eventReview;
+        }
+        if (quantitative)
             properties["inputs"] = new { type="array", items=new { type="object",
                 properties=new { reason=new { type="string" },
                     basis=new { type="string", @enum=new[]{"fixed","conditional","missing"} } },
