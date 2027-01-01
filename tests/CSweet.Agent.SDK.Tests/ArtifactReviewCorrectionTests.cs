@@ -689,6 +689,51 @@ public sealed class ArtifactReviewCorrectionTests
         Assert.Equal(1,client.Calls);
     }
 
+    [Theory]
+    [InlineData("condition", "changes_requested")]
+    [InlineData("addedTrigger", "changes_requested")]
+    [InlineData("derived", "passed")]
+    public async Task Disclosed_multiplier_and_additional_trigger_are_independent(string classification, string outcome)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-disclosed-premise.json")));
+        var f = SourceFixture(row, null);
+        var reply = System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("reply").GetString()!)!;
+        var issue = Assert.Single(reply["checks"]!.AsArray(), c => c!["basis"]!.GetValue<string>() == "condition");
+        issue!["basis"] = classification;
+        using var client = new Client((call,_) => call == 1 ? Encode(f.Report(true)) : reply.ToJsonString());
+        var review = await f.Run(client);
+        Assert.Equal(outcome,review.OutcomeCode);
+        var fields = Assert.IsType<ChatResponseFormatJson>(client.Format).Schema!.Value.GetProperty("properties");
+        var kinds = fields.GetProperty("checks").GetProperty("items").GetProperty("properties")
+            .GetProperty("basis").GetProperty("enum").Deserialize<string[]>()!;
+        Assert.Contains("addedTrigger",kinds);
+        Assert.DoesNotContain("condition",kinds);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Coverage_uses_the_candidate_history_without_inferring_it_from_the_brief(bool prior)
+    {
+        var row = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,"Fixtures","refinement-presumed-overwrite.json")));
+        var f = SourceFixture(row, "ledger/status.md");
+        f.PriorAcceptance = prior ? Guid.NewGuid() : null;
+        using var client = new Client((call,messages) =>
+        {
+            if (call != 1) return Assess(("stated","The source says the file is missing."));
+            var history = JsonSerializer.Deserialize<JsonElement>(messages.Last().Text).GetProperty("submissionHistory");
+            Assert.True(history.GetProperty("createdByThisTask").GetBoolean());
+            Assert.Equal(prior, history.GetProperty("hasPriorAcceptance").GetBoolean());
+            // The new observation never automatically overrides a reviewer's objection.
+            return row.GetProperty("reply").GetString()!;
+        });
+        Assert.Equal("changes_requested",(await f.Run(client)).OutcomeCode);
+        // Read the candidate and its source, then revalidate the candidate before submission.
+        Assert.Equal(3,f.ArtifactReads);
+    }
+
     [Fact]
     public async Task A_correct_total_cannot_supply_its_own_missing_input()
     {
@@ -733,7 +778,7 @@ public sealed class ArtifactReviewCorrectionTests
             input.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
         var entry=schema.GetProperty("properties").GetProperty("checks").GetProperty("items");
         Assert.Equal(new[] {"reason","infersFunction","assumesScope","basis"},entry.GetProperty("required").Deserialize<string[]>());
-        Assert.Equal(new[]{"stated","derived","behavior","condition","history","unsupported"},
+        Assert.Equal(new[]{"stated","derived","behavior","addedTrigger","history","unsupported"},
             entry.GetProperty("properties").GetProperty("basis").GetProperty("enum").Deserialize<string[]>());
     }
 
@@ -898,6 +943,7 @@ public sealed class ArtifactReviewCorrectionTests
         internal WorkItem Item;internal int ArtifactReads;
         internal Guid SourceId = Guid.NewGuid();
         internal ArtifactDocument? Source;
+        internal Guid? PriorAcceptance;
         private readonly AgentTestRuntime runtime;
         internal Fixture(string? body=null) {
             if (body != null) Content = body;
@@ -909,7 +955,7 @@ public sealed class ArtifactReviewCorrectionTests
                 .RegisterCapability<JsonElement,ArtifactDocument>(PlatformCapabilities.ArtifactRead,(input,_)=> {
                     ArtifactReads++;
                     if (Source != null && input.ToString().Contains(SourceId.ToString())) return Task.FromResult(Source);
-                    return Task.FromResult(new ArtifactDocument(Artifact,"Review","review.v1","Submitted",Revision,Revision,null,null,Item.Id,
+                    return Task.FromResult(new ArtifactDocument(Artifact,"Review","review.v1","Submitted",Revision,Revision,PriorAcceptance,null,Item.Id,
                         [new(Revision,1,null,Content,Sha,"Submitted",DateTimeOffset.UtcNow,null,null)]));
                 });
         }

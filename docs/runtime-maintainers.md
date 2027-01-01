@@ -1,13 +1,13 @@
 # Runtime maintainer guide
 
-For SDK 5.84.0, deploy platform validation of complete document amendments and scoped retry
+For SDK 5.84.2, deploy platform validation of complete document amendments and scoped retry
 recommendations before activating writers. Keep existing contribution artifacts readable. When
 a manager has requested retry advice, check the current attempt, assignment and planning revision,
 the session key, and the target's latest completed turn. Preserve accepted retry receipts on replay.
 An older peer's free-form answer requires a current recommendation before a new scoped retry.
 See [agent collaboration](collaboration.md) for the public contract.
 
-Deploy Headquarters support for [ticket collaboration](collaboration.md) before enabling the SDK 5.84.0 participants. The runtime scopes the directory to a single task delivery and leaves explicit model capability lists unchanged. Preserve the original question correlation and idempotency keys across restarts. The dispatcher handles directed consultations before role callbacks, while other discussion events keep their previous delivery path.
+Deploy Headquarters support for [ticket collaboration](collaboration.md) before enabling the SDK 5.84.2 participants. The runtime scopes the directory to a single task delivery and leaves explicit model capability lists unchanged. Preserve the original question correlation and idempotency keys across restarts. The dispatcher handles directed consultations before role callbacks, while other discussion events keep their previous delivery path.
 
 For SDK 5.74.0 collection handoffs, deploy Headquarters collection sharing before enabling senders. Preserve explicit document grants and version checks. See [collaboration](collaboration.md).
 

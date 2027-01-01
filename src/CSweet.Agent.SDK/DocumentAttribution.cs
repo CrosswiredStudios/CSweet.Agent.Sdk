@@ -76,7 +76,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 specific pairing that passage asserts. A function assigned to a different subject
                 needs evidence for that pairing. Possible or customary is not necessary.
                 Use stated for equal meaning or a label, derived for a necessary logical
-                consequence, behavior for an unstated action, condition for an added trigger,
+                consequence, behavior for an unstated action, addedTrigger for an added trigger,
                 history for unsupported conduct and unsupported for any other introduced assertion.
                 Omissions, delivery process and completeness are checked separately. Ignore them.
                 """ :
@@ -95,7 +95,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 inferred qualifier on a unit or broader activity. Otherwise set it false.
 
                 * "Five credits per bottle" supports "each bottle earns five credits" (stated: same rate).
-                  It cannot support "each bottle returned earns five credits" (condition: the source
+                  It cannot support "each bottle returned earns five credits" (addedTrigger: the source
                   never says returned; any added event qualifying the unit changes the rule).
                 * "Document A and B to reset" permits "Use A. Activate B to reset." (stated).
                   It does not establish what A does or list individual parts of A. Reject assumptions
@@ -107,8 +107,9 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
                 * Declining a specific request means no such result was provided for this request
                   (stated). It does not establish refusal to participate more generally (unsupported).
                 * Use derived for arithmetic, counts and necessary deductions such as unmet thresholds.
-                  A disclosed conditional calculation is valid. Arithmetic alone cannot
-                  establish an unstated input.
+                  A calculation under a disclosed assumption is derived. Use addedTrigger
+                  only when the author changes the rule
+                  for when something applies. Arithmetic alone cannot establish an unstated input.
                   Use stated for plain labels, equivalent language or restatements. Use unsupported for
                   any other factual addition. Set infersFunction=false unless a purpose is assumed.
                 """;
@@ -183,9 +184,11 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
     {
         internal bool Supported => Basis is "derived" or "stated" && InfersFunction != true && AssumesScope != true;
         internal bool Valid => !string.IsNullOrWhiteSpace(Reason) &&
-            Basis is "derived" or "stated" or "condition" or "behavior" or "history" or "missing" or "unsupported";
+            Basis is "derived" or "stated" or "addedTrigger" or "condition" or "behavior" or "history" or "missing" or "unsupported";
+        // Retained objections used "condition". Both spellings require the same repair.
         internal string Issue => InfersFunction == true && Basis is "derived" or "stated" ? "behavior" :
-            AssumesScope == true && Basis is "derived" or "stated" ? "unsupported" : Basis;
+            AssumesScope == true && Basis is "derived" or "stated" ? "unsupported" :
+            Basis == "addedTrigger" ? "condition" : Basis;
     }
 
     private sealed record Premise(string Reason, string Basis);
@@ -242,7 +245,7 @@ internal sealed record DocumentAttribution(string Reason,string? Repair)
             fields["infersFunction"] = new { type = "boolean" };
             fields["assumesScope"] = new { type = "boolean" };
         }
-        fields["basis"] = new { type = "string", @enum = new[] { "stated", "derived", "behavior", "condition", "history", "unsupported" } };
+        fields["basis"] = new { type = "string", @enum = new[] { "stated", "derived", "behavior", "addedTrigger", "history", "unsupported" } };
         var checks = new Dictionary<string, object> {
             ["type"] = "array",
             ["items"] = new { type = "object", properties = fields, required = fields.Keys.ToArray(), additionalProperties = false }
