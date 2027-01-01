@@ -47,7 +47,7 @@ public static class DocumentEvidence
     internal static string ReviewedScopeGuidance(WorkExecutionAssignment assignment) =>
         assignment.Evidence?.Any(e => e.Kind == ReviewedKind) == true ? """
 
-        Each reviewed-result.v1 (assignedResults in review) describes one assigned result.
+        Each reviewed-result.v1 (reviewBoundary.results in review) describes one assigned result.
         Compare it to the approved source,
         including limits on what the reader can conclude. Preserve material qualifications even
         when the ticket checklist omits them. A decision reserved at review belongs to its owner.
