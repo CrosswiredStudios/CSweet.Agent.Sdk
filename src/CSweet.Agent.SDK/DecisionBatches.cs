@@ -10,60 +10,122 @@ public static class DecisionBatches
     public sealed record Answer(Decision[] Decisions);
     private sealed record Snapshot(Decision[] Valid, string[] Problems);
 
+    /// <summary>Use stable item numbers. Bind each to exactly the sources, options and validator version it depends on.</summary>
+    public sealed record Input(int Item, string Binding);
+    private sealed record Part(Input Source, Decision? Choice, string? Problem);
+    private sealed record Journal(Guid Writer, int Spent, int Limit, Part[] Parts);
+
     /// <summary>Bind scope to all authoritative inputs and the validator version. Keep item numbers stable across repairs.</summary>
-    public static async Task<IReadOnlyList<Decision>> ResolveAsync(string scope, IReadOnlyList<int> items,
+    public static Task<IReadOnlyList<Decision>> ResolveAsync(string scope, IReadOnlyList<int> items,
         int batchSize, Func<IReadOnlyList<int>, IReadOnlyList<string>, CancellationToken, Task<Answer>> ask,
         Func<Decision,string?> validate, AgentRuntimeContext context, CancellationToken ct,
-        int correctionLimit = 2)
+        int correctionLimit = 2) =>
+        ResolveCoreAsync(scope, items.Select(i => new Input(i, scope)).ToArray(), batchSize, ask, validate, context, ct, correctionLimit, true);
+
+    /// <summary>
+    /// Keep occurrence stable at the accountable owner across collaborator and batch changes.
+    /// A changed input requires a fresh judgment. It cannot replenish the shared correction allowance.
+    /// The returned decisions are provisional. Recheck the combined result and current authority before submission.
+    /// </summary>
+    public static Task<IReadOnlyList<Decision>> ResolveBoundAsync(string occurrence, IReadOnlyList<Input> inputs,
+        int batchSize, Func<IReadOnlyList<int>, IReadOnlyList<string>, CancellationToken, Task<Answer>> ask,
+        Func<Decision,string?> validate, AgentRuntimeContext context, CancellationToken ct,
+        int correctionLimit = 2) =>
+        ResolveCoreAsync(occurrence, inputs, batchSize, ask, validate, context, ct, correctionLimit, false);
+
+    private static async Task<IReadOnlyList<Decision>> ResolveCoreAsync(string scope, IReadOnlyList<Input> inputs,
+        int batchSize, Func<IReadOnlyList<int>, IReadOnlyList<string>, CancellationToken, Task<Answer>> ask,
+        Func<Decision,string?> validate, AgentRuntimeContext context, CancellationToken ct,
+        int correctionLimit, bool legacy)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scope);
-        if (batchSize is < 1 or > 32 || correctionLimit is < 0 or > 5 || items.Any(i => i < 0) ||
-            items.Distinct().Count() != items.Count) throw new ArgumentException("Supply unique item numbers and bounded batch and correction budgets.");
-        var accepted = new Dictionary<int,Decision>();
-        int corrections = 0;
-        foreach (var batch in items.Chunk(batchSize))
+        if (batchSize is < 1 or > 32 || correctionLimit is < 0 or > 5 ||
+            inputs.Any(i => i.Item < 0 || string.IsNullOrWhiteSpace(i.Binding)) ||
+            inputs.DistinctBy(i => i.Item).Count() != inputs.Count)
+            throw new ArgumentException("Supply unique item numbers, input bindings and bounded batch and correction budgets.");
+        var key = AgentOperatingStateKey.Create("decisions:v2", new { scope });
+        var prior = (await context.Platform.ReadOperatingStateAsync<Journal>(key, ct))?.Payload;
+        var parts = prior?.Parts.ToDictionary(p => p.Source.Item) ?? [];
+        int corrections = prior?.Spent ?? 0;
+        var limit = Math.Min(prior?.Limit ?? correctionLimit, correctionLimit);
+        var sources = inputs.ToDictionary(i => i.Item);
+        foreach (var input in inputs)
         {
-            var pending = batch;
-            string[] problems = [];
-            while (pending.Length != 0)
+            if (!parts.TryGetValue(input.Item, out var part)) continue;
+            if (part.Source != input)
+            {
+                // A changed basis invalidates a good decision. A pending repair is still a
+                // repair even when the author has submitted a different candidate.
+                if (part.Choice != null) parts.Remove(input.Item);
+                else parts[input.Item] = new(input, null, $"Item {input.Item}: review the changed input. Prior problem: {part.Problem}");
+            }
+            else if (part.Choice != null && Check(part.Choice) is { } error)
+                parts[input.Item] = new(input, null, $"Item {input.Item}: {error}");
+        }
+
+        async Task Save()
+        {
+            var next = new Journal(Guid.NewGuid(), corrections, limit, [..parts.Values]);
+            await DurableAgentState.UpdateAsync<Journal>(context.Platform, key, "work.decisions.v2", 1,
+                current => current?.Writer == prior?.Writer ? next :
+                    throw new InvalidOperationException("Concurrent decision update. Reload current progress."), ct);
+            prior = next;
+        }
+
+        foreach (var batch in inputs.Select(i => i.Item).Chunk(batchSize))
+        {
+            while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                var key = AgentOperatingStateKey.Create("decisions:v1", new { scope, batch, pending, corrections });
-                bool fresh = false;
-                var result = await DurableWorkHandoff.GetOrCreateAsync(key, "work.decisions.v1", async () =>
+                var pending = batch.Where(i => parts.GetValueOrDefault(i)?.Choice == null).ToArray();
+                if (pending.Length == 0) break;
+                var problems = pending.Where(parts.ContainsKey).Select(i => parts[i].Problem!).Distinct().ToArray();
+                if (problems.Length > 0 && corrections >= limit)
                 {
-                    fresh = true;
-                    Decision[] answers;
-                    try { answers = (await ask(pending, problems, ct)).Decisions ?? []; }
-                    catch (AgentModelJsonException e) { return new Snapshot([], [e.Problem]); }
-                    var good = new List<Decision>();
-                    var errors = new List<string>();
-                    foreach (var id in pending)
+                    var gap = $"Unresolved items {string.Join(", ", pending)}. {string.Join(" ", problems)}";
+                    throw new AgentModelJsonException($"Correction allowance exhausted. Return to the authorized owner. {gap}",
+                        gap, corrections + 1);
+                }
+                if (problems.Length > 0) corrections++;
+                // Resume original immutable v1 snapshots before reserving any new calls.
+                if (legacy && prior == null)
+                {
+                    var old = AgentOperatingStateKey.Create("decisions:v1", new { scope, batch, pending, corrections });
+                    if ((await context.Platform.ReadOperatingStateAsync<Snapshot>(old, ct))?.Payload is { } snapshot)
                     {
-                        var replies = answers.Where(d => d != null && d.Item == id).ToArray();
-                        if (replies.Length != 1) { errors.Add($"Supply one decision for item {id}."); continue; }
-                        var d = replies[0];
-                        var error = Check(d);
-                        if (error == null) good.Add(d);
-                        else errors.Add($"Item {id}: {error}");
+                        foreach (var i in pending)
+                        {
+                            var d = snapshot.Valid.SingleOrDefault(d => d.Item == i);
+                            if (d != null && Check(d) != null) throw new InvalidOperationException("Stale decision checkpoint.");
+                            parts[i] = new(sources[i], d, d == null ? string.Join(" ", snapshot.Problems) : null);
+                        }
+                        continue;
                     }
-                    return new Snapshot([..good], [..errors]);
-                }, context, ct);
-                foreach (var d in result.Valid)
-                    if (!pending.Contains(d.Item) || Check(d) != null || !accepted.TryAdd(d.Item, d))
-                        throw new InvalidOperationException("A checkpoint no longer matches its decision inputs.");
-                pending = batch.Where(i => !accepted.ContainsKey(i)).ToArray();
+                }
+                foreach (var i in pending)
+                    parts.TryAdd(i, new(sources[i], null, $"Item {i}: prior call interrupted. Supply one decision."));
+                await Save();
+                Decision[] answers;
+                string? failure = null;
+                try { answers = (await ask(pending, problems, ct)).Decisions ?? []; }
+                catch (AgentModelJsonException e) { answers = []; failure = e.Problem; }
+                foreach (var i in pending)
+                {
+                    var replies = answers.Where(d => d != null && d.Item == i).ToArray();
+                    string? error = failure ?? (replies.Length == 1 ? Check(replies[0]) :
+                        $"Received {replies.Length} decisions. Supply exactly one choice for the requested reference.");
+                    parts[i] = error == null ? new(sources[i], replies[0], null) : new(sources[i], null, $"Item {i}: {error}");
+                }
+                await Save();
+                var retained = inputs.Count(i => parts.GetValueOrDefault(i.Item)?.Choice != null);
                 Activity.Current?.AddEvent(new ActivityEvent("decisions.checked", tags: new()
                 {
-                    ["decisions.replayed"] = !fresh, ["decisions.retained"] = accepted.Count,
-                    ["decisions.remaining"] = items.Count - accepted.Count, ["decisions.corrections"] = corrections
+                    ["decisions.retained"] = retained, ["decisions.remaining"] = inputs.Count - retained,
+                    ["decisions.corrections"] = corrections
                 }));
-                problems = result.Problems;
-                if (pending.Length != 0 && corrections++ >= correctionLimit)
-                    throw new AgentModelJsonException($"Unresolved items {string.Join(", ",pending)}. {string.Join(" ", problems)}");
             }
         }
-        return items.Select(i => accepted[i]).ToArray();
+        return inputs.Select(i => parts[i.Item].Choice!).ToArray();
 
         string? Check(Decision d) => string.IsNullOrWhiteSpace(d.Choice) || string.IsNullOrWhiteSpace(d.Reason)
             ? "Choose an available option and explain the judgment." : validate(d);

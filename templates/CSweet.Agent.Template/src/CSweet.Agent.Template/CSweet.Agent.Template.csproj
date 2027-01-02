@@ -3,6 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="CSweet.Agent.SDK" Version="5.84.3" />
+    <PackageReference Include="CSweet.Agent.SDK" Version="5.85.0" />
   </ItemGroup>
 </Project>
