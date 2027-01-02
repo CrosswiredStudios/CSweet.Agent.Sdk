@@ -68,8 +68,9 @@ public static partial class RefinementRecovery
                 findingNumbers lists only the distinct findings directly addressed by each increment. If none is
                 actionable use empty increments. Later decisions and retained proposals are not new work.
                 """;
-            return await AgentModelJson.ReadAsync(client, Messages(review.RetainedApprovals == null ? instruction : instruction + Preservation, input),
-                new AgentModelJsonRequest<ProposedChange>("plan independent changes") { Normalize = Check }, ct);
+            return await RefinementRepair.ReadAsync<ProposedChange>(key, client,
+                Messages(review.RetainedApprovals == null ? instruction : instruction + Preservation, input),
+                "plan independent changes", Check, context, ct);
         }, context, ct);
         Check(change);
         var choices = new Dictionary<int,Choice>();
@@ -115,8 +116,8 @@ public static partial class RefinementRecovery
 
         string? ValidateLink(DecisionBatches.Decision d)
         {
-            if (!options.TryGetValue(d.Choice, out var target)) return "Select an offered reference.";
-            if (target.Kind == "duplicate" && target.Index >= d.Item) return "Only earlier findings can be duplicates.";
+            if (!options.TryGetValue(d.Choice, out var target)) return $"Reference '{d.Choice}' is unavailable. Select an offered proposal, open ticket, earlier finding, exclusion or clarify.";
+            if (target.Kind == "duplicate" && target.Index >= d.Item) return $"Reference '{d.Choice}' is not earlier. Select an earlier finding or another offered choice.";
             return null;
         }
 
@@ -136,7 +137,7 @@ public static partial class RefinementRecovery
                 problems, requested = ids.Select(item => new { item, review.Findings[item].Summary }),
                 proposals = proposals.Select(t => new { choice = $"p{t.i}", title = change.Amendments.SingleOrDefault(a => a.Index == t.i)?.Title ?? t.Title }),
                 active = active.Select(t => new { choice = $"w{t.i}", t.Identifier, t.Title, t.reserved }),
-                earlier = numbers.Where(i => i < ids.Min()).Select(i => new { choice = $"f{i}", summary = Abbreviate(review.Findings[i].Summary) }),
+                earlier = numbers.Where(i => i < ids.Max()).Select(i => new { choice = $"f{i}", summary = Abbreviate(review.Findings[i].Summary) }),
                 exclusions = request.ScopeDecisions?.Select((decision,i) => new { choice = $"s{i}", decision }),
                 change.Rationale, review.ApprovedRequirements, review.Feedback,
                 excerpts = evidence.Select(string.Join(" ",ids.Select(i => review.Findings[i].Summary)), 2)

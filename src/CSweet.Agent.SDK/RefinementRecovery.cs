@@ -137,12 +137,23 @@ public static partial class RefinementRecovery
     {
         var retained = old.ToArray();
         var changed = new HashSet<int>();
-        foreach (var amendment in amendments)
+        var eligible = Enumerable.Range(0, retained.Length).Where(i => retained[i].RoleKey != null &&
+            request.Kinds.Any(k => k.Kind == retained[i].Kind && k.Executable)).ToArray();
+        for (int i = 0; i < amendments.Length; i++)
         {
-            if (amendment == null || amendment.Index < 0 || amendment.Index >= retained.Length ||
-                !changed.Add(amendment.Index) || retained[amendment.Index].RoleKey == null ||
-                string.IsNullOrWhiteSpace(amendment.Title) || string.IsNullOrWhiteSpace(amendment.Description))
-                throw new AgentModelJsonException("Amend only existing executable proposals, at most once each.");
+            var amendment = amendments[i] ?? throw new AgentModelJsonException($"amendments[{i}] is missing. Supply a proposed edit or omit it.");
+            var target = amendment.Index;
+            var error = target < 0 || target >= retained.Length ? "unknown reference" :
+                !eligible.Contains(target) ? "non-executable target" : !changed.Add(target) ? "duplicate edit" : null;
+            if (error != null)
+            {
+                var available = eligible.Except(amendments.Where((a,n) => a != null && n != i).Select(a => a.Index)).ToArray();
+                throw RefinementField.Invalid("amendments", i, "index",
+                    $"Reference {target} rejected ({error}). Amend only existing executable proposals once. " +
+                    $"Unused references [{string.Join(", ", available)}].",
+                    available.Select(n => new RefinementField.Target(n, retained[n].Title, retained[n].Description)).ToArray());
+            }
+            RefinementField.CheckText("amendments", i, amendment.Title, amendment.Description, amendment.AcceptanceCriteria);
             retained[amendment.Index] = retained[amendment.Index] with { Title = amendment.Title,
                 Description = amendment.Description, AcceptanceCriteria = amendment.AcceptanceCriteria };
         }
@@ -243,11 +254,10 @@ public static partial class RefinementRecovery
             proposed = old.Select((item,index) => new { index, item }).Where(t => t.item.RoleKey != null),
             context = old.Where(i => i.RoleKey == null).Select(i => new { i.Kind, i.Title, i.Description, i.AcceptanceCriteria }),
             previousIncrement = review.Previous.Register == null ? null : review.Previous.Items };
-        var reply = await AgentModelJson.ReadAsync(client, [new(ChatRole.System, prompt),
+        var scope = AgentOperatingStateKey.Create("revision-repair:v1", new { request, review, source, open });
+        var reply = await RefinementRepair.ReadAsync<Revision>(scope, client, [new(ChatRole.System, prompt),
             new(ChatRole.User, JsonSerializer.Serialize(evidence, JsonSerializerOptions.Web))],
-            new AgentModelJsonRequest<Revision>("account for each finding and propose an independent increment") {
-                Normalize = value => { _ = Merge(value); return value; }
-            }, ct);
+            "account for each finding and propose an independent increment", value => { _ = Merge(value); return value; }, context, ct);
         return Merge(reply);
 
         WorkRefinementDraft Merge(Revision value, IReadOnlyList<RefinementFinding>? subset = null)
@@ -268,6 +278,7 @@ public static partial class RefinementRecovery
                         "otherwise retained, existing, duplicate, clarify or excluded with index.");
             if (value.Coverage.Any(c => c.Indexes != null && (c.Kind != "next" || c.Index != null || c.Indexes.Length == 0)))
                 throw new AgentModelJsonException("For next, list one or more indexes without index. Use index for other kinds.");
+            RefinementField.Dependencies("increments", "dependsOn", increments.Select(n => (IReadOnlyList<int>)(n?.DependsOn ?? [])).ToArray());
             foreach (var proposed in increments)
             {
                 var next = proposed;
@@ -290,9 +301,10 @@ public static partial class RefinementRecovery
                     throw new AgentModelJsonException($"For {position} list only actual write targets in plannedEdits. " +
                         "The optional legacy readOnly flag must agree with that list.");
                 if (request.Kinds.SingleOrDefault(k => k.Executable && k.Kind == kind) is not { } leaf)
-                    throw new AgentModelJsonException($"Choose a listed executable kind for {position}.");
-                if (next.DependsOn?.Any(n => n < 0 || n >= leaves.Count) == true)
-                    throw new AgentModelJsonException($"Use only earlier increment indexes in {position}.dependsOn.");
+                    throw RefinementField.Invalid("increments", leaves.Count, "kind", $"Unknown executable kind '{kind}'. Choose a listed kind.",
+                        request.Kinds.Where(k => k.Executable).Select(k => k.Kind));
+                RefinementField.Role("increments", leaves.Count, next.RoleKey, request);
+                RefinementField.CheckText("increments", leaves.Count, next.Title, next.Description, next.AcceptanceCriteria);
                 var chain = new List<WorkRefinementKind> { leaf };
                 while (chain[0].ParentKind is string parent)
                 {

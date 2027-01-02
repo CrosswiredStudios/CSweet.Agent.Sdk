@@ -98,11 +98,17 @@ public sealed class ResolutionRelationshipTests
         };
         static string Read(string name) => File.ReadAllText(
             Path.Combine(AppContext.BaseDirectory,"Fixtures","refinement-"+name+".json"));
-        using var client = new AgentModelJsonTests.ScriptedClient(Read(fixture),Read("quotes-001"));
+        using var client = new AgentModelJsonTests.ScriptedClient(Read(fixture),"""{"value":null}""","""{"value":null}""");
         var draft = await RefinementRecovery.ReviseAsync(request,review,"Synthetic fixture",board,client,default);
-        Assert.Equal(correction ? 2 : 1,client.Calls.Count);
+        Assert.Equal(correction ? 3 : 1,client.Calls.Count);
         if (correction)
-            Assert.Contains("Amend only existing executable proposals",client.Calls[1].Last().Text);
+        {
+            Assert.Contains("Reference 0",client.Calls[1].Last().Text);
+            Assert.Contains("Reference 1",client.Calls[2].Last().Text);
+            Assert.All(client.Calls.Skip(1), call => Assert.DoesNotContain("increments", call.Last().Text));
+            Assert.Equal("Restrict prior proposal to internal read-only analysis", draft.Register!.Retained[2].Title);
+            Assert.StartsWith("Compare Elm and Pine", draft.Items.Last().Title);
+        }
         Assert.Equal([2],draft.Register!.Findings.Last().Contributions());
         // Preserve the original semantic miss for independent review. The May draft was never published.
         if (fixture == "period-001")

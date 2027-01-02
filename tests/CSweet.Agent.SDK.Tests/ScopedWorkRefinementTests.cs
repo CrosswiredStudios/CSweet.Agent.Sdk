@@ -5,6 +5,26 @@ namespace CSweet.Agent.SDK.Tests;
 public sealed class ScopedWorkRefinementTests
 {
     [Theory]
+    [InlineData("roleKey","Unavailable role")]
+    [InlineData("title","Empty title")]
+    [InlineData("prerequisiteIndexes","Self-dependency")]
+    [InlineData("prerequisiteIndexes","Container")]
+    [InlineData("prerequisiteIndexes","Dependency cycle")]
+    public void Invalid_field_names_the_offending_reference_before_publication(string field, string reason)
+    {
+        var draft = Draft();
+        var items = draft.Items.ToArray();
+        if (field == "roleKey") items[2] = items[2] with { RoleKey = "unavailable" };
+        else if (field == "title") items[2] = items[2] with { Title = " " };
+        else if (reason == "Self-dependency") items[2] = items[2] with { PrerequisiteIndexes = [2] };
+        else if (reason == "Container") items[2] = items[2] with { PrerequisiteIndexes = [1] };
+        else items = [items[0], items[1],items[2] with { PrerequisiteIndexes = [3] },items[2] with { PrerequisiteIndexes = [2] }];
+        var error = Assert.Throws<AgentModelJsonException>(() => ScopedWorkRefinement.Validate(draft with { Items = items }, Request()));
+        Assert.Contains($"items[2].{field}",error.Message);
+        Assert.Contains(reason,error.Message);
+    }
+
+    [Theory]
     [InlineData("foreign-role")]
     [InlineData("parent")]
     [InlineData("lost-criterion")]

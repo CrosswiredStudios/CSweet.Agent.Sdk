@@ -15,6 +15,7 @@ namespace CSweet.Agent.SDK;
 /// </summary>
 public sealed class AgentModelJsonException : InvalidOperationException
 {
+    internal RefinementField? Field { get; init; }
     public AgentModelJsonException(string message) : base(message) => Problem = message;
 
     internal AgentModelJsonException(string message, string problem, int attempts) : base(message)
